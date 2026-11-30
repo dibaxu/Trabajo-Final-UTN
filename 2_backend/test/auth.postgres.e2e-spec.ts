@@ -10,6 +10,8 @@ import { DatabaseService } from '../dist/infrastructure/database/database.servic
 import { AuthRepository } from '../dist/modules/auth/auth.repository.js';
 import { ProductsService } from '../dist/modules/products/products.service.js';
 import { InventoryService } from '../dist/modules/inventory/inventory.service.js';
+import { SalesService } from '../dist/modules/sales/sales.service.js';
+import { CostsService } from '../dist/modules/costs/costs.service.js';
 
 const databaseUrl = process.env.AUTH_TEST_DATABASE_URL;
 const a = '11111111-1111-4111-8111-111111111111';
@@ -18,12 +20,14 @@ const pending = '33333333-3333-4333-8333-333333333333';
 const sid = '44444444-4444-4444-8444-444444444444';
 
 describe.skipIf(!databaseUrl)(
-  'Acceso, catálogo e inventario en PostgreSQL real aislado',
+  'Acceso, catálogo, inventario y ventas en PostgreSQL real aislado',
   () => {
     let pool: Pool;
     let repository: AuthRepository;
     let products: ProductsService;
     let inventory: InventoryService;
+    let sales: SalesService;
+    let costs: CostsService;
     let ownsSchema = false;
 
     beforeAll(async () => {
@@ -64,6 +68,8 @@ describe.skipIf(!databaseUrl)(
         '20261017211747_acceso_por_invitacion.sql',
         '20261117000442_catalogo_productos.sql',
         '20261121200218_inventario_movimientos.sql',
+        '20261122133649_ventas_anulaciones_devoluciones.sql',
+        '20261129020511_costos_estimaciones.sql',
       ]) {
         await pool.query(
           await readFile(
@@ -75,12 +81,14 @@ describe.skipIf(!databaseUrl)(
       const database = new DatabaseService(pool);
       repository = new AuthRepository(database);
       inventory = new InventoryService(database);
-      products = new ProductsService(database, inventory);
+      costs = new CostsService(database);
+      products = new ProductsService(database, inventory, costs);
+      sales = new SalesService(database, inventory, costs);
     });
 
     beforeEach(async () => {
       await pool.query(
-        'TRUNCATE public.stock_movements, public.products, public.product_categories, public.profiles, auth.sessions, auth.users CASCADE',
+        'TRUNCATE public.cost_estimates, public.cost_settings, public.sales, public.stock_movements, public.products, public.product_categories, public.profiles, auth.sessions, auth.users CASCADE',
       );
       await pool.query(
         `INSERT INTO auth.users VALUES ($1, 'a@example.com', now()), ($2, 'b@example.com', now()), ($3, 'pending@example.com', NULL)`,
@@ -494,6 +502,644 @@ describe.skipIf(!databaseUrl)(
         ).rejects.toMatchObject({ code: '23514' });
       }
       expect(await inventory.listMovements({})).toEqual([]);
+    });
+
+    async function stockedProduct(name = 'Maceta', stock = 10) {
+      const category =
+        (await products.listCategories())[0] ??
+        (await products.createCategory({ name: 'Macetas' }));
+      const product = await products.createProduct(
+        { name, categoryId: category.id, manualCost: 500 },
+        a,
+      );
+      await inventory.registerProduction(
+        { productId: product.id, quantity: stock },
+        a,
+      );
+      return product;
+    }
+
+    function saleItem(productId: number, quantity = 1) {
+      return {
+        productId,
+        quantity,
+        unitPrice: 0.3,
+        unitCost: 0.1,
+        costSource: 'MANUAL' as const,
+      };
+    }
+
+    it('confirma ventas con centavos exactos, acumula duplicados y conserva el costo histórico', async () => {
+      const product = await stockedProduct();
+      const sale = await sales.create(
+        {
+          saleType: 'MINORISTA',
+          items: [saleItem(product.id, 2), saleItem(product.id)],
+        },
+        a,
+      );
+      expect(sale).toMatchObject({
+        status: 'CONFIRMADA',
+        saleType: 'MINORISTA',
+        totalAmount: 0.9,
+        totalCost: 0.3,
+        grossMargin: 0.6,
+        units: 3,
+        itemCount: 1,
+        items: [
+          expect.objectContaining({
+            quantity: 3,
+            costSource: 'MANUAL',
+            unitCost: 0.1,
+            costEstimateId: null,
+          }),
+        ],
+      });
+      expect((await products.getProduct(product.id)).stock).toBe(7);
+      expect(await inventory.listMovements({ type: 'VENTA' })).toEqual([
+        expect.objectContaining({
+          saleId: sale.id,
+          saleItemId: sale.items[0].id,
+          returnId: null,
+          quantityDelta: -3,
+        }),
+      ]);
+      await products.updateProduct(product.id, { manualCost: 999 });
+      expect((await sales.get(sale.id)).items[0].unitCost).toBe(0.1);
+      expect(await sales.list({ saleType: 'MAYORISTA' })).toEqual([]);
+      expect(
+        await sales.list({ saleType: 'MINORISTA', status: 'CONFIRMADA' }),
+      ).toHaveLength(1);
+    });
+
+    it('rechaza diferencias de precio o costo en duplicados, costos ausentes y totales fuera de rango', async () => {
+      const product = await stockedProduct();
+      for (const items of [
+        [saleItem(product.id), { ...saleItem(product.id), unitCost: 0.2 }],
+        [saleItem(product.id), { ...saleItem(product.id), unitPrice: 0.4 }],
+        [
+          {
+            ...saleItem(product.id),
+            quantity: 2_147_483_647,
+            unitPrice: 9_999_999_999.99,
+          },
+        ],
+      ]) {
+        await expect(
+          sales.create({ saleType: 'MINORISTA', items }, a),
+        ).rejects.toBeInstanceOf(BadRequestException);
+      }
+      expect(await sales.list({})).toEqual([]);
+      expect((await products.getProduct(product.id)).stock).toBe(10);
+    });
+
+    it('revierte toda la venta si falta stock de un producto y detecta productos inactivos o inexistentes', async () => {
+      const first = await stockedProduct('Primero', 5);
+      const second = await stockedProduct('Segundo', 1);
+      await expect(
+        sales.create(
+          {
+            saleType: 'MAYORISTA',
+            items: [saleItem(first.id), saleItem(second.id, 2)],
+          },
+          a,
+        ),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(await sales.list({})).toEqual([]);
+      expect((await products.getProduct(first.id)).stock).toBe(5);
+      expect(await inventory.listMovements({ type: 'VENTA' })).toEqual([]);
+      await products.setProductStatus(second.id, false);
+      await expect(
+        sales.create(
+          { saleType: 'MINORISTA', items: [saleItem(second.id)] },
+          a,
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      await expect(
+        sales.create(
+          { saleType: 'MINORISTA', items: [saleItem(Number.MAX_SAFE_INTEGER)] },
+          a,
+        ),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('revierte cabecera, detalles y movimientos ante un fallo posterior a la escritura', async () => {
+      const product = await stockedProduct();
+      // El trigger de prueba provoca un fallo cuando los detalles ya se insertaron.
+      await pool.query(`CREATE FUNCTION public.fail_sale_movement() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN IF NEW.movement_type = 'VENTA' THEN RAISE EXCEPTION 'Fallo de prueba'; END IF; RETURN NEW; END $$;
+        CREATE TRIGGER fail_sale_movement BEFORE INSERT ON public.stock_movements
+        FOR EACH ROW EXECUTE FUNCTION public.fail_sale_movement();`);
+      try {
+        await expect(
+          sales.create(
+            { saleType: 'MINORISTA', items: [saleItem(product.id)] },
+            a,
+          ),
+        ).rejects.toMatchObject({ code: 'P0001' });
+        expect(await sales.list({})).toEqual([]);
+        expect((await products.getProduct(product.id)).stock).toBe(10);
+        expect(
+          (await pool.query('SELECT * FROM public.sale_items')).rows,
+        ).toEqual([]);
+      } finally {
+        await pool.query(
+          'DROP TRIGGER fail_sale_movement ON public.stock_movements; DROP FUNCTION public.fail_sale_movement()',
+        );
+      }
+    });
+
+    it('impide que ventas simultáneas consuman las mismas últimas unidades', async () => {
+      const product = await stockedProduct('Última unidad', 1);
+      const input = {
+        saleType: 'MINORISTA' as const,
+        items: [saleItem(product.id)],
+      };
+      const outcomes = await Promise.allSettled([
+        sales.create(input, a),
+        sales.create(input, b),
+      ]);
+      expect(
+        outcomes.filter(({ status }) => status === 'fulfilled'),
+      ).toHaveLength(1);
+      expect(outcomes).toContainEqual(
+        expect.objectContaining({
+          status: 'rejected',
+          reason: expect.any(ConflictException),
+        }),
+      );
+      expect((await products.getProduct(product.id)).stock).toBe(0);
+      expect(await sales.list({})).toHaveLength(1);
+    });
+
+    it('ordena los bloqueos en ventas simultáneas que seleccionan productos en orden inverso', async () => {
+      const first = await stockedProduct('Primero', 2);
+      const second = await stockedProduct('Segundo', 2);
+      await Promise.all([
+        sales.create(
+          {
+            saleType: 'MAYORISTA',
+            items: [saleItem(first.id), saleItem(second.id)],
+          },
+          a,
+        ),
+        sales.create(
+          {
+            saleType: 'MINORISTA',
+            items: [saleItem(second.id), saleItem(first.id)],
+          },
+          b,
+        ),
+      ]);
+      expect((await products.getProduct(first.id)).stock).toBe(0);
+      expect((await products.getProduct(second.id)).stock).toBe(0);
+    });
+
+    it('anula una sola vez y restituye productos desactivados conservando los importes', async () => {
+      const product = await stockedProduct();
+      const sale = await sales.create(
+        { saleType: 'MAYORISTA', items: [saleItem(product.id, 3)] },
+        a,
+      );
+      await products.setProductStatus(product.id, false);
+      const cancelled = await sales.cancel(sale.id, 'Error de carga', b);
+      expect(cancelled).toMatchObject({
+        status: 'ANULADA',
+        cancelledBy: b,
+        cancellationReason: 'Error de carga',
+        totalAmount: 0.9,
+      });
+      expect((await products.getProduct(product.id)).stock).toBe(10);
+      await expect(
+        sales.cancel(sale.id, 'Reintento', b),
+      ).rejects.toBeInstanceOf(ConflictException);
+      await expect(
+        sales.createReturn(
+          sale.id,
+          {
+            reason: 'Devolución',
+            items: [{ saleItemId: sale.items[0].id, quantity: 1 }],
+          },
+          b,
+        ),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(await inventory.listMovements({ type: 'ANULACION' })).toHaveLength(
+        1,
+      );
+    });
+
+    it('registra devoluciones parciales y totales, sin superar la venta ni permitir anularla', async () => {
+      const product = await stockedProduct();
+      const sale = await sales.create(
+        { saleType: 'MINORISTA', items: [saleItem(product.id, 3)] },
+        a,
+      );
+      const itemId = sale.items[0].id;
+      const partial = await sales.createReturn(
+        sale.id,
+        {
+          reason: 'Devolución parcial',
+          items: [{ saleItemId: itemId, quantity: 1 }],
+        },
+        b,
+      );
+      expect(partial).toMatchObject({
+        status: 'PARCIALMENTE_DEVUELTA',
+        totalAmount: 0.9,
+        items: [expect.objectContaining({ returnedQuantity: 1 })],
+      });
+      await expect(sales.cancel(sale.id, 'Error', b)).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+      await expect(
+        sales.createReturn(
+          sale.id,
+          { reason: 'Exceso', items: [{ saleItemId: itemId, quantity: 3 }] },
+          b,
+        ),
+      ).rejects.toBeInstanceOf(ConflictException);
+      await expect(
+        sales.createReturn(
+          sale.id,
+          {
+            reason: 'Ajeno',
+            items: [{ saleItemId: Number.MAX_SAFE_INTEGER, quantity: 1 }],
+          },
+          b,
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      const complete = await sales.createReturn(
+        sale.id,
+        {
+          reason: 'Resto',
+          items: [
+            { saleItemId: itemId, quantity: 1 },
+            { saleItemId: itemId, quantity: 1 },
+          ],
+        },
+        b,
+      );
+      expect(complete.status).toBe('DEVUELTA');
+      expect(complete.items[0].returnedQuantity).toBe(3);
+      expect(complete.returns).toHaveLength(2);
+      expect((await products.getProduct(product.id)).stock).toBe(10);
+      expect(await inventory.listMovements({ type: 'DEVOLUCION' })).toEqual([
+        expect.objectContaining({
+          returnId: complete.returns[1].id,
+          saleId: sale.id,
+        }),
+        expect.objectContaining({
+          returnId: complete.returns[0].id,
+          saleId: sale.id,
+        }),
+      ]);
+    });
+
+    it('serializa devoluciones y anulaciones simultáneas sin duplicar restituciones', async () => {
+      const product = await stockedProduct('Última unidad', 1);
+      const sale = await sales.create(
+        { saleType: 'MINORISTA', items: [saleItem(product.id)] },
+        a,
+      );
+      const outcomes = await Promise.allSettled([
+        sales.cancel(sale.id, 'Error', a),
+        sales.createReturn(
+          sale.id,
+          {
+            reason: 'Devuelto',
+            items: [{ saleItemId: sale.items[0].id, quantity: 1 }],
+          },
+          b,
+        ),
+      ]);
+      expect(
+        outcomes.filter(({ status }) => status === 'fulfilled'),
+      ).toHaveLength(1);
+      expect((await products.getProduct(product.id)).stock).toBe(1);
+    });
+
+    it('filtra ventas por días completos y conserva permisos RLS en las tablas nuevas', async () => {
+      const product = await stockedProduct();
+      const first = await sales.create(
+        { saleType: 'MINORISTA', items: [saleItem(product.id)] },
+        a,
+      );
+      const second = await sales.create(
+        { saleType: 'MAYORISTA', items: [saleItem(product.id)] },
+        b,
+      );
+      await pool.query(
+        "UPDATE public.sales SET sold_at = '2026-11-22T02:59:59.999Z' WHERE id = $1",
+        [first.id],
+      );
+      await pool.query(
+        "UPDATE public.sales SET sold_at = '2026-11-22T03:00:00Z' WHERE id = $1",
+        [second.id],
+      );
+      expect(
+        (await sales.list({ from: '2026-11-22', to: '2026-11-22' })).map(
+          ({ id }) => id,
+        ),
+      ).toEqual([second.id]);
+      for (const table of [
+        'sales',
+        'sale_items',
+        'sale_returns',
+        'sale_return_items',
+      ]) {
+        const {
+          rows: [row],
+        } = await pool.query(
+          "SELECT relrowsecurity, has_table_privilege('authenticated', oid, 'SELECT,INSERT,UPDATE,DELETE') AS allowed FROM pg_class WHERE oid = $1::regclass",
+          [`public.${table}`],
+        );
+        expect(row).toMatchObject({ relrowsecurity: true, allowed: false });
+      }
+    });
+
+    const rates = {
+      filamentPricePerKg: 20000,
+      electricityPricePerKwh: 100,
+      wearCostPerHour: 50,
+      laborCostPerHour: 4000,
+    };
+
+    it('elige tarifas vigentes por fecha e ID y conserva configuraciones futuras e históricas', async () => {
+      expect(await costs.currentSetting()).toBeNull();
+      const past = await costs.createSetting(
+        { ...rates, effectiveFrom: '2020-01-01T00:00:00Z' },
+        a,
+      );
+      const current = await costs.createSetting(
+        {
+          ...rates,
+          filamentPricePerKg: 30000,
+          effectiveFrom: past.effectiveFrom,
+        },
+        b,
+      );
+      const future = await costs.createSetting(
+        { ...rates, effectiveFrom: '2099-01-01T00:00:00Z' },
+        a,
+      );
+      expect((await costs.currentSetting())?.id).toBe(current.id);
+      expect((await costs.listSettings()).map(({ id }) => id)).toEqual([
+        future.id,
+        current.id,
+        past.id,
+      ]);
+      const preview = await costs.preview({
+        params: { weightGrams: 100, filamentPricePerKg: 0 },
+      });
+      expect(preview).toMatchObject({
+        costSettingId: current.id,
+        params: { filamentPricePerKg: 0, kwhCost: 100 },
+        result: { total: 0 },
+      });
+      expect(
+        await costs.preview({ costSettingId: null, params: { extras: 1.005 } }),
+      ).toMatchObject({
+        costSettingId: null,
+        params: { filamentPricePerKg: 0 },
+        result: { total: 1.01 },
+      });
+      await expect(
+        costs.preview({ costSettingId: Number.MAX_SAFE_INTEGER, params: {} }),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('guarda la instantánea completa y permite cambiar la vigente sin alterar tarifas ni estimaciones históricas', async () => {
+      const product = await stockedProduct();
+      expect(await products.getProduct(product.id)).toMatchObject({
+        currentCost: 500,
+        currentEstimateId: null,
+      });
+      const setting = await costs.createSetting(rates, a);
+      const first = await costs.createEstimate(
+        {
+          productId: product.id,
+          params: {
+            weightGrams: 100,
+            printHours: 2,
+            printMinutes: 30,
+            powerWatts: 200,
+            laborHours: 0.5,
+            extras: 300,
+          },
+        },
+        a,
+      );
+      expect(first).toMatchObject({
+        costSettingId: setting.id,
+        isCurrent: true,
+        result: { total: 4475 },
+      });
+      const second = await costs.createEstimate(
+        {
+          productId: product.id,
+          costSettingId: setting.id,
+          params: { weightGrams: 100, filamentPricePerKg: 5000, extras: 1.005 },
+        },
+        b,
+      );
+      expect(second).toMatchObject({
+        isCurrent: false,
+        params: { extras: 1.005, filamentPricePerKg: 5000 },
+        result: { total: 501.01, breakdown: { extras: 1.01 } },
+      });
+      await costs.createSetting({ ...rates, filamentPricePerKg: 99999 }, a);
+      await costs.setCurrent(second.id);
+      const history = await costs.listEstimates({ productId: product.id });
+      expect(history.find(({ id }) => id === first.id)).toMatchObject({
+        isCurrent: false,
+        result: { total: 4475, suggestedPrices: first.result.suggestedPrices },
+      });
+      expect(await products.getProduct(product.id)).toMatchObject({
+        currentCost: 501.01,
+        currentEstimateId: second.id,
+        manualCost: 500,
+      });
+      expect((await products.listProducts({}))[0]).toMatchObject({
+        currentCost: 501.01,
+        currentEstimateId: second.id,
+      });
+      expect(
+        (await costs.listSettings()).find(({ id }) => id === setting.id)
+          ?.filamentPricePerKg,
+      ).toBe(20000);
+      await costs.setCurrent(first.id);
+      expect((await products.getProduct(product.id)).currentCost).toBe(4475);
+      await expect(
+        costs.setCurrent(Number.MAX_SAFE_INTEGER),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('serializa las primeras estimaciones y los cambios de vigencia simultáneos', async () => {
+      const product = await stockedProduct();
+      const [first, second] = await Promise.all([
+        costs.createEstimate(
+          {
+            productId: product.id,
+            costSettingId: null,
+            params: { extras: 10 },
+          },
+          a,
+        ),
+        costs.createEstimate(
+          {
+            productId: product.id,
+            costSettingId: null,
+            params: { extras: 20 },
+          },
+          b,
+        ),
+      ]);
+      expect([first, second].filter(({ isCurrent }) => isCurrent)).toHaveLength(
+        1,
+      );
+      await Promise.all([
+        costs.setCurrent(first.id),
+        costs.setCurrent(second.id),
+      ]);
+      const history = await costs.listEstimates({ productId: product.id });
+      expect(history.filter(({ isCurrent }) => isCurrent)).toHaveLength(1);
+      const chosen = history.find(({ isCurrent }) => isCurrent)!;
+      expect(await products.getProduct(product.id)).toMatchObject({
+        currentEstimateId: chosen.id,
+        currentCost: chosen.result.total,
+      });
+    });
+
+    it('aplica estimaciones históricas en ventas y conserva costos tras cambiar la vigente', async () => {
+      const product = await stockedProduct();
+      const first = await costs.createEstimate(
+        {
+          productId: product.id,
+          costSettingId: null,
+          params: { extras: 1.005 },
+        },
+        a,
+      );
+      const second = await costs.createEstimate(
+        { productId: product.id, costSettingId: null, params: { extras: 3 } },
+        a,
+      );
+      await costs.setCurrent(second.id);
+      const sale = await sales.create(
+        {
+          saleType: 'MINORISTA',
+          items: [
+            {
+              productId: product.id,
+              quantity: 2,
+              unitPrice: 10,
+              costSource: 'ESTIMACION',
+              costEstimateId: first.id,
+            },
+          ],
+        },
+        a,
+      );
+      expect(sale).toMatchObject({
+        totalCost: 2.02,
+        grossMargin: 17.98,
+        items: [
+          expect.objectContaining({
+            costSource: 'ESTIMACION',
+            costEstimateId: first.id,
+            unitCost: 1.01,
+          }),
+        ],
+      });
+      await costs.setCurrent(first.id);
+      expect((await sales.get(sale.id)).items[0].unitCost).toBe(1.01);
+      await sales.cancel(sale.id, 'Error de carga', b);
+      expect((await sales.get(sale.id)).items[0].costEstimateId).toBe(first.id);
+      expect((await products.getProduct(product.id)).stock).toBe(10);
+    });
+
+    it('rechaza estimaciones ajenas o inexistentes y datos de costo incompatibles sin consumir stock', async () => {
+      const product = await stockedProduct('Primero');
+      const other = await stockedProduct('Segundo');
+      const estimate = await costs.createEstimate(
+        { productId: product.id, params: { extras: 10 }, costSettingId: null },
+        a,
+      );
+      for (const item of [
+        {
+          productId: other.id,
+          quantity: 1,
+          unitPrice: 20,
+          costSource: 'ESTIMACION' as const,
+          costEstimateId: estimate.id,
+        },
+        {
+          productId: product.id,
+          quantity: 1,
+          unitPrice: 20,
+          costSource: 'ESTIMACION' as const,
+          costEstimateId: Number.MAX_SAFE_INTEGER,
+        },
+        {
+          productId: product.id,
+          quantity: 1,
+          unitPrice: 20,
+          costSource: 'ESTIMACION' as const,
+          costEstimateId: estimate.id,
+          unitCost: 0,
+        },
+        { ...saleItem(product.id), costEstimateId: estimate.id },
+      ]) {
+        await expect(
+          sales.create({ saleType: 'MINORISTA', items: [item] }, a),
+        ).rejects.toBeInstanceOf(BadRequestException);
+      }
+      expect(await sales.list({})).toEqual([]);
+      expect((await products.getProduct(product.id)).stock).toBe(10);
+      await expect(
+        costs.createEstimate(
+          { productId: Number.MAX_SAFE_INTEGER, params: {} },
+          a,
+        ),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('protege la vigencia única, RLS y la relación entre estimación y producto en la base', async () => {
+      const product = await stockedProduct('Primero');
+      const other = await stockedProduct('Segundo');
+      const first = await costs.createEstimate(
+        { productId: product.id, costSettingId: null, params: {} },
+        a,
+      );
+      const second = await costs.createEstimate(
+        { productId: product.id, costSettingId: null, params: {} },
+        a,
+      );
+      await expect(
+        pool.query(
+          'UPDATE public.cost_estimates SET is_current = true WHERE id = $1',
+          [second.id],
+        ),
+      ).rejects.toMatchObject({ code: '23505' });
+      const sale = await sales.create(
+        { saleType: 'MINORISTA', items: [saleItem(other.id)] },
+        a,
+      );
+      await expect(
+        pool.query(
+          "UPDATE public.sale_items SET cost_source = 'ESTIMACION', cost_estimate_id = $1 WHERE id = $2",
+          [first.id, sale.items[0].id],
+        ),
+      ).rejects.toMatchObject({ code: '23503' });
+      for (const table of ['cost_settings', 'cost_estimates']) {
+        const {
+          rows: [row],
+        } = await pool.query(
+          "SELECT relrowsecurity, has_table_privilege('authenticated', oid, 'SELECT,INSERT,UPDATE,DELETE') AS allowed FROM pg_class WHERE oid = $1::regclass",
+          [`public.${table}`],
+        );
+        expect(row).toMatchObject({ relrowsecurity: true, allowed: false });
+      }
     });
 
     afterAll(async () => {

@@ -9,6 +9,8 @@ import { DatabaseError } from 'pg';
 import { DatabaseService } from '../../infrastructure/database/database.service.js';
 import type { TransactionClient } from '../../infrastructure/database/database.service.js';
 import { InventoryService } from '../inventory/inventory.service.js';
+import { CostsService } from '../costs/costs.service.js';
+import type { CurrentProductCost } from '../costs/costs.service.js';
 import type {
   CreateCategoryDto,
   CreateProductDto,
@@ -28,6 +30,8 @@ type ProductRow = Omit<
   | 'manualCost'
   | 'imageUrl'
   | 'stock'
+  | 'currentCost'
+  | 'currentEstimateId'
 > & {
   id: string;
   categoryId: string;
@@ -49,7 +53,11 @@ function catalogId(value: string): number {
   return id;
 }
 
-function productView(row: ProductRow, stock: number): ProductDto {
+function productView(
+  row: ProductRow,
+  stock: number,
+  cost: CurrentProductCost | undefined,
+): ProductDto {
   return {
     ...row,
     id: catalogId(row.id),
@@ -58,6 +66,10 @@ function productView(row: ProductRow, stock: number): ProductDto {
     manualCost: row.manualCost === null ? null : Number(row.manualCost),
     imageUrl: null,
     stock,
+    currentCost:
+      cost?.totalCost ??
+      (row.manualCost === null ? null : Number(row.manualCost)),
+    currentEstimateId: cost?.estimateId ?? null,
   };
 }
 
@@ -66,6 +78,7 @@ export class ProductsService {
   constructor(
     @Inject(DatabaseService) private readonly db: DatabaseService,
     @Inject(InventoryService) private readonly inventory: InventoryService,
+    @Inject(CostsService) private readonly costs: CostsService,
   ) {}
 
   async listCategories(): Promise<ProductCategoryDto[]> {
@@ -203,8 +216,16 @@ export class ProductsService {
       rows.map((row) => catalogId(row.id)),
       client,
     );
+    const currentCosts = await this.costs.getCurrentCosts(
+      rows.map((row) => catalogId(row.id)),
+      client,
+    );
     return rows.map((row) =>
-      productView(row, balances.get(catalogId(row.id))!),
+      productView(
+        row,
+        balances.get(catalogId(row.id))!,
+        currentCosts.get(catalogId(row.id)),
+      ),
     );
   }
 

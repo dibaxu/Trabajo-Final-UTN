@@ -5,11 +5,19 @@ import request from 'supertest';
 import { configureApp } from '../dist/config/configure-app.js';
 import { DATABASE_POOL } from '../dist/infrastructure/database/database.provider.js';
 import { AuthService } from '../dist/modules/auth/auth.service.js';
+import { SalesService } from '../dist/modules/sales/sales.service.js';
 import type { OpenAPIObject, OperationObject } from '@nestjs/swagger';
 
 describe('Base de la API (e2e)', () => {
   let app: INestApplication;
   const query = vi.fn();
+  const sales = {
+    create: vi.fn(),
+    list: vi.fn(),
+    get: vi.fn(),
+    cancel: vi.fn(),
+    createReturn: vi.fn(),
+  };
   const release = vi.fn();
   const pool = {
     query,
@@ -46,6 +54,8 @@ describe('Base de la API (e2e)', () => {
           role: token === 'admin' ? 'ADMINISTRADOR' : 'OPERADOR',
         })),
       })
+      .overrideProvider(SalesService)
+      .useValue(sales)
       .compile();
 
     app = moduleFixture.createNestApplication();
@@ -234,6 +244,7 @@ describe('Base de la API (e2e)', () => {
     for (const body of [
       { name: null },
       { manualCost: -1 },
+      { manualCost: 1e-7 },
       { weightGrams: 10 },
       {},
     ]) {
@@ -274,7 +285,7 @@ describe('Base de la API (e2e)', () => {
     for (const path of [
       '/api/stock?availability=other',
       '/api/stock?categoryId=0',
-      '/api/stock/movements?type=VENTA',
+      '/api/stock/movements?type=OTHER',
       '/api/stock/movements?from=2026-02-30',
       '/api/stock/movements?to=2026-01-01T00:00:00Z',
       '/api/stock/movements?from=2026-11-22&to=2026-11-21',
@@ -359,6 +370,9 @@ describe('Base de la API (e2e)', () => {
             occurredAt: new Date('2026-11-21T15:00:00Z'),
             createdBy: '11111111-1111-4111-8111-111111111111',
             createdByName: 'Pedro',
+            saleId: null,
+            saleItemId: null,
+            returnId: null,
           },
         ],
       })
@@ -417,6 +431,246 @@ describe('Base de la API (e2e)', () => {
         expect.anything(),
       );
     }
+  });
+
+  it('protege ventas y reserva anulaciones y devoluciones a administradores', async () => {
+    await request(app.getHttpServer()).get('/api/sales').expect(401);
+    await request(app.getHttpServer()).post('/api/sales').send({}).expect(401);
+    await request(app.getHttpServer())
+      .post('/api/sales/1/cancel')
+      .set('Authorization', 'Bearer operador')
+      .send({ reason: 'Error' })
+      .expect(403);
+    await request(app.getHttpServer())
+      .post('/api/sales/1/returns')
+      .set('Authorization', 'Bearer operador')
+      .send({ reason: 'Devuelto', items: [{ saleItemId: 1, quantity: 1 }] })
+      .expect(403);
+  });
+
+  it('valida detalles anidados, tipo obligatorio y costo manual explícito', async () => {
+    const item = {
+      productId: 1,
+      quantity: 1,
+      unitPrice: 10,
+      costSource: 'MANUAL',
+      unitCost: 0,
+    };
+    for (const body of [
+      { items: [item] },
+      { saleType: 'MINORISTA', items: [] },
+      { saleType: 'OTRO', items: [item] },
+      { saleType: 'MINORISTA', items: [{ ...item, quantity: 0 }] },
+      { saleType: 'MINORISTA', items: [{ ...item, unitCost: null }] },
+      { saleType: 'MINORISTA', items: [{ ...item, unitPrice: 1.001 }] },
+      { saleType: 'MINORISTA', items: [{ ...item, unitPrice: 1e-7 }] },
+      {
+        saleType: 'MINORISTA',
+        items: [
+          {
+            productId: 1,
+            quantity: 1,
+            unitPrice: 10,
+            costSource: 'ESTIMACION',
+          },
+        ],
+      },
+      { saleType: 'MINORISTA', items: [item], totalAmount: 0 },
+    ]) {
+      await request(app.getHttpServer())
+        .post('/api/sales')
+        .set('Authorization', 'Bearer admin')
+        .send(body)
+        .expect(400);
+    }
+    expect(sales.create).not.toHaveBeenCalled();
+    await request(app.getHttpServer())
+      .get('/api/sales?from=2026-02-30')
+      .set('Authorization', 'Bearer admin')
+      .expect(400);
+    await request(app.getHttpServer())
+      .get('/api/sales/0')
+      .set('Authorization', 'Bearer admin')
+      .expect(400);
+    await request(app.getHttpServer())
+      .post('/api/sales/1/cancel')
+      .set('Authorization', 'Bearer admin')
+      .send({ reason: ' ' })
+      .expect(400);
+    await request(app.getHttpServer())
+      .post('/api/sales/1/returns')
+      .set('Authorization', 'Bearer admin')
+      .send({ reason: 'Devuelto', items: [{ saleItemId: 1, quantity: -1 }] })
+      .expect(400);
+  });
+
+  it('conecta las cinco operaciones de ventas y utiliza el usuario autenticado', async () => {
+    const actorId = '11111111-1111-4111-8111-111111111111';
+    const item = {
+      productId: 1,
+      quantity: 1,
+      unitPrice: 10,
+      costSource: 'MANUAL',
+      unitCost: 0,
+    };
+    sales.create.mockResolvedValueOnce({ id: 1, status: 'CONFIRMADA' });
+    await request(app.getHttpServer())
+      .post('/api/sales')
+      .set('Authorization', 'Bearer operador')
+      .send({ saleType: 'MINORISTA', items: [item] })
+      .expect(201)
+      .expect({ id: 1, status: 'CONFIRMADA' });
+    expect(sales.create).toHaveBeenCalledWith(
+      expect.objectContaining({ saleType: 'MINORISTA', items: [item] }),
+      actorId,
+    );
+    sales.get.mockResolvedValueOnce({ id: 1 });
+    await request(app.getHttpServer())
+      .get('/api/sales/1')
+      .set('Authorization', 'Bearer operador')
+      .expect(200)
+      .expect({ id: 1 });
+    expect(sales.get).toHaveBeenCalledWith(1);
+    sales.list.mockResolvedValueOnce([]);
+    await request(app.getHttpServer())
+      .get('/api/sales?saleType=MAYORISTA&status=ANULADA')
+      .set('Authorization', 'Bearer operador')
+      .expect(200)
+      .expect([]);
+    expect(sales.list).toHaveBeenCalledWith(
+      expect.objectContaining({ saleType: 'MAYORISTA', status: 'ANULADA' }),
+    );
+    sales.cancel.mockResolvedValueOnce({ id: 1, status: 'ANULADA' });
+    await request(app.getHttpServer())
+      .post('/api/sales/1/cancel')
+      .set('Authorization', 'Bearer admin')
+      .send({ reason: ' Error ' })
+      .expect(200);
+    expect(sales.cancel).toHaveBeenCalledWith(1, 'Error', actorId);
+    const returned = {
+      reason: 'Devuelto',
+      items: [{ saleItemId: 1, quantity: 1 }],
+    };
+    sales.createReturn.mockResolvedValueOnce({ id: 1, status: 'DEVUELTA' });
+    await request(app.getHttpServer())
+      .post('/api/sales/1/returns')
+      .set('Authorization', 'Bearer admin')
+      .send(returned)
+      .expect(201);
+    expect(sales.createReturn).toHaveBeenCalledWith(
+      1,
+      expect.objectContaining(returned),
+      actorId,
+    );
+  });
+
+  it('protege parámetros de costos y permite simular a un usuario activo', async () => {
+    await request(app.getHttpServer())
+      .get('/api/cost-settings/current')
+      .expect(401);
+    await request(app.getHttpServer())
+      .get('/api/cost-settings')
+      .set('Authorization', 'Bearer operador')
+      .expect(403);
+    await request(app.getHttpServer())
+      .post('/api/cost-settings')
+      .set('Authorization', 'Bearer operador')
+      .send({})
+      .expect(403);
+    query.mockClear();
+    const { body } = await request(app.getHttpServer())
+      .post('/api/cost-estimates/preview')
+      .set('Authorization', 'Bearer operador')
+      .send({ costSettingId: null, params: { extras: 1.005 } })
+      .expect(200);
+    expect(body).toMatchObject({
+      costSettingId: null,
+      params: { weightGrams: 0, extras: 1.005 },
+      result: { total: 1.01 },
+    });
+    expect(
+      body.result.suggestedPrices.map((row: { price: number }) => row.price),
+    ).toEqual([2.02, 3.03, 4.04, 5.05]);
+    expect(query).not.toHaveBeenCalled();
+    await request(app.getHttpServer())
+      .post('/api/cost-estimates/preview')
+      .set('Authorization', 'Bearer operador')
+      .send({ costSettingId: null, params: { weightGrams: 1e-6 } })
+      .expect(200);
+    query.mockResolvedValueOnce({ rows: [] });
+    await request(app.getHttpServer())
+      .get('/api/cost-settings/current')
+      .set('Authorization', 'Bearer operador')
+      .expect(200)
+      .expect('null');
+  });
+
+  it('valida configuración, parámetros anidados y resultados enviados por el cliente', async () => {
+    query.mockClear();
+    for (const body of [
+      {},
+      { params: null },
+      { params: { printMinutes: 60 } },
+      { params: { weightGrams: -1 } },
+      { params: { laborHours: 0.0000001 } },
+      { params: { extras: null } },
+      { params: { extras: '1' } },
+      { params: {}, result: { total: 0 } },
+    ]) {
+      await request(app.getHttpServer())
+        .post('/api/cost-estimates/preview')
+        .set('Authorization', 'Bearer admin')
+        .send(body)
+        .expect(400);
+    }
+    await request(app.getHttpServer())
+      .post('/api/cost-estimates')
+      .set('Authorization', 'Bearer admin')
+      .send({ params: {}, productId: 0 })
+      .expect(400);
+    await request(app.getHttpServer())
+      .post('/api/cost-estimates/0/current')
+      .set('Authorization', 'Bearer admin')
+      .send({})
+      .expect(400);
+    const rates = {
+      filamentPricePerKg: 1,
+      electricityPricePerKwh: 1,
+      wearCostPerHour: 1,
+      laborCostPerHour: 1,
+    };
+    for (const patch of [
+      { effectiveFrom: '2026-11-28' },
+      { effectiveFrom: '2026-02-30T00:00:00Z' },
+      { filamentPricePerKg: -1 },
+    ]) {
+      await request(app.getHttpServer())
+        .post('/api/cost-settings')
+        .set('Authorization', 'Bearer admin')
+        .send({ ...rates, ...patch })
+        .expect(400);
+    }
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it('acepta una estimación como origen del costo de una venta', async () => {
+    sales.create.mockResolvedValueOnce({ id: 2, status: 'CONFIRMADA' });
+    const item = {
+      productId: 1,
+      quantity: 1,
+      unitPrice: 10,
+      costSource: 'ESTIMACION',
+      costEstimateId: 5,
+    };
+    await request(app.getHttpServer())
+      .post('/api/sales')
+      .set('Authorization', 'Bearer operador')
+      .send({ saleType: 'MINORISTA', items: [item] })
+      .expect(201);
+    expect(sales.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({ items: [expect.objectContaining(item)] }),
+      '11111111-1111-4111-8111-111111111111',
+    );
   });
 
   afterAll(async () => {
