@@ -7,7 +7,6 @@ import {
   IsIn,
   IsInt,
   IsNotEmpty,
-  IsNumber,
   IsOptional,
   IsString,
   Matches,
@@ -15,7 +14,9 @@ import {
   MaxLength,
   Min,
   ValidateNested,
+  ValidateIf,
 } from 'class-validator';
+import { IsDecimalNumber } from '../../common/decimal-number.js';
 
 export const saleTypes = ['MAYORISTA', 'MINORISTA'] as const;
 export const saleStatuses = [
@@ -73,24 +74,41 @@ export class CreateSaleItemDto {
   quantity: number;
 
   @ApiProperty(moneySchema)
-  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsDecimalNumber(2)
   @Min(0)
   @Max(9_999_999_999.99)
   unitPrice: number;
 
   @ApiProperty({
-    enum: ['MANUAL'],
+    enum: ['MANUAL', 'ESTIMACION'],
     description:
-      'El costo se indica explícitamente por detalle. Las estimaciones se incorporarán con Costos.',
+      'MANUAL requiere unitCost. ESTIMACION requiere costEstimateId y obtiene el costo guardado en el servidor.',
   })
-  @IsIn(['MANUAL'])
-  costSource: 'MANUAL';
+  @IsIn(['MANUAL', 'ESTIMACION'])
+  costSource: 'MANUAL' | 'ESTIMACION';
 
-  @ApiProperty(moneySchema)
-  @IsNumber({ maxDecimalPlaces: 2 })
+  @ApiPropertyOptional({
+    ...moneySchema,
+    type: Number,
+    description: 'Obligatorio para MANUAL. Omitir al elegir ESTIMACION.',
+  })
+  @ValidateIf((item: CreateSaleItemDto) => item.costSource === 'MANUAL')
+  @IsDecimalNumber(2)
   @Min(0)
   @Max(9_999_999_999.99)
-  unitCost: number;
+  unitCost?: number | null;
+
+  @ApiPropertyOptional({
+    ...idSchema,
+    nullable: true,
+    description:
+      'Obligatorio para ESTIMACION. Debe pertenecer al producto vendido.',
+  })
+  @ValidateIf((item: CreateSaleItemDto) => item.costSource === 'ESTIMACION')
+  @IsInt()
+  @Min(1)
+  @Max(Number.MAX_SAFE_INTEGER)
+  costEstimateId?: number | null;
 }
 
 export class CreateSaleDto {
@@ -181,6 +199,9 @@ export class CreateReturnDto extends SaleReasonDto {
 }
 
 export class SaleItemDto extends CreateSaleItemDto {
+  @ApiProperty(moneySchema)
+  declare unitCost: number;
+
   @ApiProperty(idSchema)
   id: number;
   @ApiProperty({ example: 'Maceta geométrica' })
@@ -189,9 +210,10 @@ export class SaleItemDto extends CreateSaleItemDto {
     type: 'integer',
     nullable: true,
     example: null,
-    description: 'Se incorporará al implementar Costos.',
+    description:
+      'Estimación histórica aplicada, o null cuando el costo es manual.',
   })
-  costEstimateId: number | null;
+  declare costEstimateId: number | null;
   @ApiProperty({ example: 3000 })
   lineTotal: number;
   @ApiProperty({ example: 2000 })

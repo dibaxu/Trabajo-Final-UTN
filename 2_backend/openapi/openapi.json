@@ -2971,6 +2971,939 @@
         ]
       }
     },
+    "/api/cost-settings/current": {
+      "get": {
+        "description": "Elige la configuración con fecha de vigencia más reciente que ya comenzó. En empates elige el ID mayor. Devuelve null cuando todavía no existe una configuración aplicable.",
+        "operationId": "costSettingsCurrent",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Configuración vigente o null.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/CostSettingDto"
+                    },
+                    {
+                      "type": "object",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Cuerpo o parámetro inválido; también se rechazan propiedades desconocidas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 400,
+                  "message": [
+                    "email must be an email"
+                  ],
+                  "error": "Bad Request"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credenciales, enlace o token inválidos, vencidos o revocados.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 401,
+                  "message": "Se requiere una sesión válida.",
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Perfil o rol sin acceso activo, permiso insuficiente o acción no permitida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 403,
+                  "message": "No tenés acceso activo a esta aplicación.",
+                  "error": "Forbidden"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Se alcanzó el límite de intentos de la API o del proveedor. Esperar antes de reintentar.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 429,
+                  "message": "ThrottlerException: Too Many Requests"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno; la respuesta no incluye detalles de infraestructura.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 500,
+                  "message": "Internal server error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "El servicio de autenticación o el envío de correo no están disponibles.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 503,
+                  "message": "El servicio de autenticación no está disponible.",
+                  "error": "Service Unavailable"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Consulta las tarifas vigentes",
+        "tags": [
+          "Costs"
+        ]
+      }
+    },
+    "/api/cost-settings": {
+      "get": {
+        "description": "Requiere administrador. Incluye configuraciones pasadas, presentes y futuras ordenadas por vigencia e identificador descendentes.",
+        "operationId": "costSettingsList",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Historial completo de configuraciones.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CostSettingDto"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Cuerpo o parámetro inválido; también se rechazan propiedades desconocidas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 400,
+                  "message": [
+                    "email must be an email"
+                  ],
+                  "error": "Bad Request"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credenciales, enlace o token inválidos, vencidos o revocados.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 401,
+                  "message": "Se requiere una sesión válida.",
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Perfil o rol sin acceso activo, permiso insuficiente o acción no permitida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 403,
+                  "message": "No tenés acceso activo a esta aplicación.",
+                  "error": "Forbidden"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Se alcanzó el límite de intentos de la API o del proveedor. Esperar antes de reintentar.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 429,
+                  "message": "ThrottlerException: Too Many Requests"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno; la respuesta no incluye detalles de infraestructura.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 500,
+                  "message": "Internal server error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "El servicio de autenticación o el envío de correo no están disponibles.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 503,
+                  "message": "El servicio de autenticación no está disponible.",
+                  "error": "Service Unavailable"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Lista el historial de tarifas",
+        "tags": [
+          "Costs"
+        ]
+      },
+      "post": {
+        "description": "Requiere administrador. Crea un registro histórico con fecha de vigencia. Las estimaciones anteriores conservan las tarifas que utilizaron.",
+        "operationId": "costSettingsCreate",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCostSettingDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Configuración registrada.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CostSettingDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Cuerpo o parámetro inválido; también se rechazan propiedades desconocidas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 400,
+                  "message": [
+                    "email must be an email"
+                  ],
+                  "error": "Bad Request"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credenciales, enlace o token inválidos, vencidos o revocados.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 401,
+                  "message": "Se requiere una sesión válida.",
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Perfil o rol sin acceso activo, permiso insuficiente o acción no permitida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 403,
+                  "message": "No tenés acceso activo a esta aplicación.",
+                  "error": "Forbidden"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Se alcanzó el límite de intentos de la API o del proveedor. Esperar antes de reintentar.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 429,
+                  "message": "ThrottlerException: Too Many Requests"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno; la respuesta no incluye detalles de infraestructura.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 500,
+                  "message": "Internal server error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "El servicio de autenticación o el envío de correo no están disponibles.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 503,
+                  "message": "El servicio de autenticación no está disponible.",
+                  "error": "Service Unavailable"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Registra una configuración de tarifas",
+        "tags": [
+          "Costs"
+        ]
+      }
+    },
+    "/api/cost-estimates/preview": {
+      "post": {
+        "description": "Calcula el desglose y los precios sugeridos. Cada componente se redondea a dos decimales, mitad hacia arriba, y el total suma los componentes redondeados. La vista previa se devuelve sin guardar un registro.",
+        "operationId": "costEstimatesPreview",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CalculateEstimateDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Parámetros completos, configuración utilizada y resultado calculado por el servidor.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalculatedEstimateDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Cuerpo o parámetro inválido; también se rechazan propiedades desconocidas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 400,
+                  "message": [
+                    "email must be an email"
+                  ],
+                  "error": "Bad Request"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credenciales, enlace o token inválidos, vencidos o revocados.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 401,
+                  "message": "Se requiere una sesión válida.",
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Perfil o rol sin acceso activo, permiso insuficiente o acción no permitida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 403,
+                  "message": "No tenés acceso activo a esta aplicación.",
+                  "error": "Forbidden"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "El producto, la configuración o la estimación no existen.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Se alcanzó el límite de intentos de la API o del proveedor. Esperar antes de reintentar.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 429,
+                  "message": "ThrottlerException: Too Many Requests"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno; la respuesta no incluye detalles de infraestructura.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 500,
+                  "message": "Internal server error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "El servicio de autenticación o el envío de correo no están disponibles.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 503,
+                  "message": "El servicio de autenticación no está disponible.",
+                  "error": "Service Unavailable"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Calcula una estimación",
+        "tags": [
+          "Costs"
+        ]
+      }
+    },
+    "/api/cost-estimates": {
+      "get": {
+        "description": "Permite filtrar por producto. Incluye productos inactivos y devuelve los parámetros, componentes y precios guardados, ordenados por fecha e identificador descendentes.",
+        "operationId": "costEstimatesList",
+        "parameters": [
+          {
+            "name": "productId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 9007199254740991,
+              "example": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Historial completo de estimaciones que cumplen el filtro.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CostEstimateDto"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Cuerpo o parámetro inválido; también se rechazan propiedades desconocidas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 400,
+                  "message": [
+                    "email must be an email"
+                  ],
+                  "error": "Bad Request"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credenciales, enlace o token inválidos, vencidos o revocados.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 401,
+                  "message": "Se requiere una sesión válida.",
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Perfil o rol sin acceso activo, permiso insuficiente o acción no permitida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 403,
+                  "message": "No tenés acceso activo a esta aplicación.",
+                  "error": "Forbidden"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "El producto, la configuración o la estimación no existen.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Se alcanzó el límite de intentos de la API o del proveedor. Esperar antes de reintentar.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 429,
+                  "message": "ThrottlerException: Too Many Requests"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno; la respuesta no incluye detalles de infraestructura.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 500,
+                  "message": "Internal server error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "El servicio de autenticación o el envío de correo no están disponibles.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 503,
+                  "message": "El servicio de autenticación no está disponible.",
+                  "error": "Service Unavailable"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Consulta el historial de estimaciones",
+        "tags": [
+          "Costs"
+        ]
+      },
+      "post": {
+        "description": "Recalcula el resultado en el servidor y conserva la configuración, los valores particulares, el desglose y los precios sugeridos. La primera estimación queda vigente. Cada POST confirmado crea una estimación nueva.",
+        "operationId": "costEstimatesCreate",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateEstimateDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Estimación guardada con su historial.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CostEstimateDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Cuerpo o parámetro inválido; también se rechazan propiedades desconocidas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 400,
+                  "message": [
+                    "email must be an email"
+                  ],
+                  "error": "Bad Request"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credenciales, enlace o token inválidos, vencidos o revocados.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 401,
+                  "message": "Se requiere una sesión válida.",
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Perfil o rol sin acceso activo, permiso insuficiente o acción no permitida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 403,
+                  "message": "No tenés acceso activo a esta aplicación.",
+                  "error": "Forbidden"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "El producto, la configuración o la estimación no existen.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Se alcanzó el límite de intentos de la API o del proveedor. Esperar antes de reintentar.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 429,
+                  "message": "ThrottlerException: Too Many Requests"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno; la respuesta no incluye detalles de infraestructura.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 500,
+                  "message": "Internal server error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "El servicio de autenticación o el envío de correo no están disponibles.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 503,
+                  "message": "El servicio de autenticación no está disponible.",
+                  "error": "Service Unavailable"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Guarda una estimación de un producto",
+        "tags": [
+          "Costs"
+        ]
+      }
+    },
+    "/api/cost-estimates/{id}/current": {
+      "post": {
+        "description": "Conserva los valores históricos y selecciona una única estimación vigente por producto. Las ventas anteriores mantienen su costo aplicado.",
+        "operationId": "costEstimatesSetCurrent",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "minimum": 1,
+              "maximum": 9007199254740991,
+              "example": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Estimación seleccionada como vigente.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CostEstimateDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Cuerpo o parámetro inválido; también se rechazan propiedades desconocidas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 400,
+                  "message": [
+                    "email must be an email"
+                  ],
+                  "error": "Bad Request"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credenciales, enlace o token inválidos, vencidos o revocados.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 401,
+                  "message": "Se requiere una sesión válida.",
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Perfil o rol sin acceso activo, permiso insuficiente o acción no permitida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 403,
+                  "message": "No tenés acceso activo a esta aplicación.",
+                  "error": "Forbidden"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "El producto, la configuración o la estimación no existen.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Se alcanzó el límite de intentos de la API o del proveedor. Esperar antes de reintentar.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 429,
+                  "message": "ThrottlerException: Too Many Requests"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno; la respuesta no incluye detalles de infraestructura.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 500,
+                  "message": "Internal server error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "El servicio de autenticación o el envío de correo no están disponibles.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 503,
+                  "message": "El servicio de autenticación no está disponible.",
+                  "error": "Service Unavailable"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Selecciona la estimación vigente",
+        "tags": [
+          "Costs"
+        ]
+      }
+    },
     "/api/sales": {
       "get": {
         "description": "Incluye detalles y devoluciones, ordenados por fecha e identificador descendentes. from y to incluyen ambos días en America/Argentina/Buenos_Aires. Los totales conservan los importes originales de la venta.",
@@ -3139,7 +4072,7 @@
         ]
       },
       "post": {
-        "description": "Requiere saleType MAYORISTA o MINORISTA y al menos un detalle con costo MANUAL explícito. Acumula productos repetidos con el mismo precio y costo. Calcula importes en el servidor y guarda venta, detalles y salidas en una transacción. Cada POST confirmado crea una venta nueva.",
+        "description": "Requiere saleType MAYORISTA o MINORISTA y al menos un detalle con costo MANUAL explícito o una ESTIMACION del producto. Acumula productos repetidos con el mismo precio, origen y costo. Calcula importes en el servidor y guarda venta, detalles y salidas en una transacción. Cada POST confirmado crea una venta nueva.",
         "operationId": "salesCreate",
         "parameters": [],
         "requestBody": {
@@ -3799,6 +4732,10 @@
       "description": "Consulta y administración del catálogo de productos."
     },
     {
+      "name": "Costs",
+      "description": "Tarifas, simulación, estimaciones históricas y selección del costo vigente."
+    },
+    {
       "name": "Sales",
       "description": "Ventas mayoristas y minoristas, anulaciones y devoluciones."
     },
@@ -4158,6 +5095,17 @@
       "ProductDto": {
         "type": "object",
         "properties": {
+          "currentCost": {
+            "type": "number",
+            "nullable": true,
+            "example": 1200.5,
+            "description": "Costo de la estimación vigente, o costo manual cuando todavía no hay estimación vigente."
+          },
+          "currentEstimateId": {
+            "type": "integer",
+            "nullable": true,
+            "example": null
+          },
           "id": {
             "type": "integer",
             "minimum": 1,
@@ -4218,6 +5166,8 @@
           }
         },
         "required": [
+          "currentCost",
+          "currentEstimateId",
           "id",
           "name",
           "categoryId",
@@ -4618,6 +5568,509 @@
           "reason"
         ]
       },
+      "CostSettingDto": {
+        "type": "object",
+        "properties": {
+          "filamentPricePerKg": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999999.999999,
+            "multipleOf": 0.000001,
+            "example": 0
+          },
+          "electricityPricePerKwh": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999999.999999,
+            "multipleOf": 0.000001,
+            "example": 0
+          },
+          "wearCostPerHour": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999999.999999,
+            "multipleOf": 0.000001,
+            "example": 0
+          },
+          "laborCostPerHour": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999999.999999,
+            "multipleOf": 0.000001,
+            "example": 0
+          },
+          "id": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "example": 1
+          },
+          "effectiveFrom": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdBy": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "createdByName": {
+            "type": "string",
+            "example": "Pedro"
+          }
+        },
+        "required": [
+          "filamentPricePerKg",
+          "electricityPricePerKwh",
+          "wearCostPerHour",
+          "laborCostPerHour",
+          "id",
+          "effectiveFrom",
+          "createdAt",
+          "createdBy",
+          "createdByName"
+        ]
+      },
+      "CreateCostSettingDto": {
+        "type": "object",
+        "properties": {
+          "filamentPricePerKg": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999999.999999,
+            "multipleOf": 0.000001,
+            "example": 0
+          },
+          "electricityPricePerKwh": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999999.999999,
+            "multipleOf": 0.000001,
+            "example": 0
+          },
+          "wearCostPerHour": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999999.999999,
+            "multipleOf": 0.000001,
+            "example": 0
+          },
+          "laborCostPerHour": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999999.999999,
+            "multipleOf": 0.000001,
+            "example": 0
+          },
+          "effectiveFrom": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-11-28T03:00:00.000Z",
+            "description": "Fecha de vigencia con zona horaria. Por defecto se usa el instante del registro."
+          }
+        },
+        "required": [
+          "filamentPricePerKg",
+          "electricityPricePerKwh",
+          "wearCostPerHour",
+          "laborCostPerHour"
+        ]
+      },
+      "EstimateParamsDto": {
+        "type": "object",
+        "properties": {
+          "weightGrams": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999999.999999,
+            "multipleOf": 0.000001,
+            "example": 0
+          },
+          "filamentPricePerKg": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999999.999999,
+            "multipleOf": 0.000001,
+            "example": 0
+          },
+          "printHours": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 35791394,
+            "example": 2
+          },
+          "printMinutes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 59,
+            "example": 30
+          },
+          "powerWatts": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999999.999999,
+            "multipleOf": 0.000001,
+            "example": 0
+          },
+          "kwhCost": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999999.999999,
+            "multipleOf": 0.000001,
+            "example": 0
+          },
+          "wearPerHour": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999999.999999,
+            "multipleOf": 0.000001,
+            "example": 0
+          },
+          "laborHours": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999999.999999,
+            "multipleOf": 0.000001,
+            "example": 0
+          },
+          "laborRate": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999999.999999,
+            "multipleOf": 0.000001,
+            "example": 0
+          },
+          "extras": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999999.999999,
+            "multipleOf": 0.000001,
+            "example": 0
+          }
+        }
+      },
+      "CalculateEstimateDto": {
+        "type": "object",
+        "properties": {
+          "params": {
+            "description": "Parámetros particulares. Las tarifas omitidas heredan la configuración elegida; los demás valores omitidos valen cero.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/EstimateParamsDto"
+              }
+            ]
+          },
+          "costSettingId": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "example": 1,
+            "nullable": true,
+            "description": "Omitido elige la configuración vigente. null indica cálculo manual sin configuración. Un ID permite usar una configuración histórica o futura."
+          }
+        },
+        "required": [
+          "params"
+        ]
+      },
+      "EstimateParametersDto": {
+        "type": "object",
+        "properties": {
+          "weightGrams": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999999.999999,
+            "multipleOf": 0.000001,
+            "example": 0
+          },
+          "filamentPricePerKg": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999999.999999,
+            "multipleOf": 0.000001,
+            "example": 0
+          },
+          "printHours": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 35791394,
+            "example": 2
+          },
+          "printMinutes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 59,
+            "example": 30
+          },
+          "powerWatts": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999999.999999,
+            "multipleOf": 0.000001,
+            "example": 0
+          },
+          "kwhCost": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999999.999999,
+            "multipleOf": 0.000001,
+            "example": 0
+          },
+          "wearPerHour": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999999.999999,
+            "multipleOf": 0.000001,
+            "example": 0
+          },
+          "laborHours": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999999.999999,
+            "multipleOf": 0.000001,
+            "example": 0
+          },
+          "laborRate": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999999.999999,
+            "multipleOf": 0.000001,
+            "example": 0
+          },
+          "extras": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999999.999999,
+            "multipleOf": 0.000001,
+            "example": 0
+          }
+        },
+        "required": [
+          "weightGrams",
+          "filamentPricePerKg",
+          "printHours",
+          "printMinutes",
+          "powerWatts",
+          "kwhCost",
+          "wearPerHour",
+          "laborHours",
+          "laborRate",
+          "extras"
+        ]
+      },
+      "CostBreakdownDto": {
+        "type": "object",
+        "properties": {
+          "material": {
+            "type": "number",
+            "example": 2000
+          },
+          "electricity": {
+            "type": "number",
+            "example": 50
+          },
+          "wear": {
+            "type": "number",
+            "example": 125
+          },
+          "labor": {
+            "type": "number",
+            "example": 2000
+          },
+          "extras": {
+            "type": "number",
+            "example": 300
+          }
+        },
+        "required": [
+          "material",
+          "electricity",
+          "wear",
+          "labor",
+          "extras"
+        ]
+      },
+      "SuggestedPriceDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "mayorista"
+          },
+          "label": {
+            "type": "string",
+            "example": "Mayorista"
+          },
+          "multiplier": {
+            "type": "number",
+            "example": 2
+          },
+          "price": {
+            "type": "number",
+            "example": 8950
+          },
+          "profit": {
+            "type": "number",
+            "example": 4475
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "multiplier",
+          "price",
+          "profit"
+        ]
+      },
+      "EstimateResultDto": {
+        "type": "object",
+        "properties": {
+          "timeHours": {
+            "type": "number",
+            "example": 2.5
+          },
+          "breakdown": {
+            "$ref": "#/components/schemas/CostBreakdownDto"
+          },
+          "total": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999999999.99,
+            "example": 4475
+          },
+          "suggestedPrices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SuggestedPriceDto"
+            }
+          }
+        },
+        "required": [
+          "timeHours",
+          "breakdown",
+          "total",
+          "suggestedPrices"
+        ]
+      },
+      "CalculatedEstimateDto": {
+        "type": "object",
+        "properties": {
+          "costSettingId": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "example": 1,
+            "nullable": true
+          },
+          "params": {
+            "$ref": "#/components/schemas/EstimateParametersDto"
+          },
+          "result": {
+            "$ref": "#/components/schemas/EstimateResultDto"
+          }
+        },
+        "required": [
+          "costSettingId",
+          "params",
+          "result"
+        ]
+      },
+      "CostEstimateDto": {
+        "type": "object",
+        "properties": {
+          "costSettingId": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "example": 1,
+            "nullable": true
+          },
+          "params": {
+            "$ref": "#/components/schemas/EstimateParametersDto"
+          },
+          "result": {
+            "$ref": "#/components/schemas/EstimateResultDto"
+          },
+          "id": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "example": 1
+          },
+          "productId": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "example": 1
+          },
+          "productName": {
+            "type": "string",
+            "example": "Maceta geométrica"
+          },
+          "isCurrent": {
+            "type": "boolean",
+            "example": true
+          },
+          "createdBy": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "createdByName": {
+            "type": "string",
+            "example": "Pedro"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "costSettingId",
+          "params",
+          "result",
+          "id",
+          "productId",
+          "productName",
+          "isCurrent",
+          "createdBy",
+          "createdByName",
+          "createdAt"
+        ]
+      },
+      "CreateEstimateDto": {
+        "type": "object",
+        "properties": {
+          "params": {
+            "description": "Parámetros particulares. Las tarifas omitidas heredan la configuración elegida; los demás valores omitidos valen cero.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/EstimateParamsDto"
+              }
+            ]
+          },
+          "costSettingId": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "example": 1,
+            "nullable": true,
+            "description": "Omitido elige la configuración vigente. null indica cálculo manual sin configuración. Un ID permite usar una configuración histórica o futura."
+          },
+          "productId": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "example": 1
+          }
+        },
+        "required": [
+          "params",
+          "productId"
+        ]
+      },
       "SaleItemDto": {
         "type": "object",
         "properties": {
@@ -4643,16 +6096,26 @@
           "costSource": {
             "type": "string",
             "enum": [
-              "MANUAL"
+              "MANUAL",
+              "ESTIMACION"
             ],
-            "description": "El costo se indica explícitamente por detalle. Las estimaciones se incorporarán con Costos."
+            "description": "MANUAL requiere unitCost. ESTIMACION requiere costEstimateId y obtiene el costo guardado en el servidor."
           },
           "unitCost": {
             "type": "number",
             "minimum": 0,
             "maximum": 9999999999.99,
             "multipleOf": 0.01,
-            "example": 1500
+            "example": 1500,
+            "description": "Obligatorio para MANUAL. Omitir al elegir ESTIMACION."
+          },
+          "costEstimateId": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "example": null,
+            "nullable": true,
+            "description": "Estimación histórica aplicada, o null cuando el costo es manual."
           },
           "id": {
             "type": "integer",
@@ -4663,12 +6126,6 @@
           "productName": {
             "type": "string",
             "example": "Maceta geométrica"
-          },
-          "costEstimateId": {
-            "type": "integer",
-            "nullable": true,
-            "example": null,
-            "description": "Se incorporará al implementar Costos."
           },
           "lineTotal": {
             "type": "number",
@@ -4693,10 +6150,8 @@
           "quantity",
           "unitPrice",
           "costSource",
-          "unitCost",
           "id",
           "productName",
-          "costEstimateId",
           "lineTotal",
           "lineCost",
           "lineMargin",
@@ -4925,24 +6380,33 @@
           "costSource": {
             "type": "string",
             "enum": [
-              "MANUAL"
+              "MANUAL",
+              "ESTIMACION"
             ],
-            "description": "El costo se indica explícitamente por detalle. Las estimaciones se incorporarán con Costos."
+            "description": "MANUAL requiere unitCost. ESTIMACION requiere costEstimateId y obtiene el costo guardado en el servidor."
           },
           "unitCost": {
             "type": "number",
             "minimum": 0,
             "maximum": 9999999999.99,
             "multipleOf": 0.01,
-            "example": 1500
+            "example": 1500,
+            "description": "Obligatorio para MANUAL. Omitir al elegir ESTIMACION."
+          },
+          "costEstimateId": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "example": 1,
+            "nullable": true,
+            "description": "Obligatorio para ESTIMACION. Debe pertenecer al producto vendido."
           }
         },
         "required": [
           "productId",
           "quantity",
           "unitPrice",
-          "costSource",
-          "unitCost"
+          "costSource"
         ]
       },
       "CreateSaleDto": {

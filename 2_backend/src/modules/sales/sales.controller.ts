@@ -73,7 +73,7 @@ export class SalesController {
     operationId: 'salesCreate',
     summary: 'Confirma una venta y descuenta existencias',
     description:
-      'Requiere saleType MAYORISTA o MINORISTA y al menos un detalle con costo MANUAL explícito. Acumula productos repetidos con el mismo precio y costo. Calcula importes en el servidor y guarda venta, detalles y salidas en una transacción. Cada POST confirmado crea una venta nueva.',
+      'Requiere saleType MAYORISTA o MINORISTA y al menos un detalle con costo MANUAL explícito o una ESTIMACION del producto. Acumula productos repetidos con el mismo precio, origen y costo. Calcula importes en el servidor y guarda venta, detalles y salidas en una transacción. Cada POST confirmado crea una venta nueva.',
   })
   @ApiCreatedResponse({
     type: SaleDto,

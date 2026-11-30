@@ -89,7 +89,7 @@ El acceso por invitación está implementado. Incluye login, renovación, verifi
 | Consultar categorías | `GET /api/product-categories` |
 | Administrar categorías | `POST /api/product-categories`, `PATCH /api/product-categories/:id` |
 
-Las escrituras requieren el rol `ADMINISTRADOR`. Para dar de alta un producto, enviá al menos `name` y `categoryId`. El producto admite un `manualCost` opcional de hasta dos decimales. Enviar `null` elimina el costo manual y enviar `0` registra un costo de cero. Los importes se expresan como números JSON. El peso corresponde a cada futura estimación de costo. `imageUrl` se devuelve como `null` hasta incorporar Storage. `stock` es numérico y vale cero cuando el producto todavía no tiene movimientos.
+Las escrituras requieren el rol `ADMINISTRADOR`. Para dar de alta un producto, enviá al menos `name` y `categoryId`. El producto admite un `manualCost` opcional de hasta dos decimales. Enviar `null` elimina el costo manual y enviar `0` registra un costo de cero. Los importes se expresan como números JSON. El peso corresponde a cada estimación de costo. `imageUrl` se devuelve como `null` hasta incorporar Storage. `stock` es numérico y vale cero cuando el producto todavía no tiene movimientos. `currentEstimateId` identifica la estimación vigente; `currentCost` toma su costo total o el costo manual cuando todavía no hay estimación vigente.
 
 El catálogo conserva los registros al desactivarlos. Los nombres de categoría y los SKU se comparan sin distinguir mayúsculas. Si la base ya tiene registros duplicados con esa regla, resolvé esos duplicados antes de aplicar la [migración del catálogo](supabase/migrations/20261117000442_catalogo_productos.sql).
 
@@ -134,7 +134,9 @@ Para confirmar una venta, enviá el tipo obligatorio `MAYORISTA` o `MINORISTA` y
 }
 ```
 
-El costo manual es explícito por detalle y queda guardado como dato histórico. El módulo de Costos incorporará la selección de estimaciones; `costEstimateId` devuelve `null` en esta entrega. Los precios y costos unitarios admiten hasta dos decimales y se calculan en centavos enteros antes de guardarse como `numeric`. El servidor calcula subtotales, costos y margen. Los detalles repetidos de un producto se acumulan cuando coinciden el precio y el costo; diferencias devuelven `400`.
+El costo manual es explícito por detalle y queda guardado como dato histórico. Para aplicar una estimación, enviá `{ "productId": 1, "quantity": 2, "unitPrice": 1500, "costSource": "ESTIMACION", "costEstimateId": 5 }` y omití `unitCost`. Costos verifica que la estimación pertenezca al producto y obtiene su importe guardado. Puede elegirse una estimación histórica aunque otra esté vigente. Los detalles manuales deben omitir `costEstimateId`.
+
+Los precios y costos unitarios admiten hasta dos decimales y se calculan en centavos enteros antes de guardarse como `numeric`. El servidor calcula subtotales, costos y margen. Los detalles repetidos de un producto se acumulan cuando coinciden precio, origen, estimación y costo; diferencias devuelven `400`. Cambiar tarifas o estimaciones vigentes conserva el costo aplicado en ventas anteriores.
 
 La confirmación responde `201` y guarda cabecera, detalles y movimientos en una transacción. Inventario bloquea todos los productos en orden de identificador antes de crear los detalles, verifica que estén activos y comprueba el saldo. Un producto inexistente devuelve `404`, uno inactivo devuelve `400` y existencias insuficientes devuelven `409`. Cada POST confirmado crea una operación nueva.
 
@@ -147,6 +149,34 @@ Las consultas incluyen detalles, devoluciones, unidades devueltas por detalle y 
 `SalesService` concentra el ciclo de vida, los cálculos y las reglas de las ventas. Inventario conserva la responsabilidad sobre las existencias mediante `fulfillSale` y `restoreSale`, usando el cliente de la misma transacción. Las consultas de ventas leen una instantánea consistente para que estado, detalles y devoluciones correspondan al mismo momento.
 
 La [migración de Ventas](supabase/migrations/20261122133649_ventas_anulaciones_devoluciones.sql) agrega ventas, detalles y devoluciones, amplía los movimientos comerciales y protege las tablas con RLS y permisos exclusivos del backend.
+
+## Costos
+
+| Operación | Ruta |
+| --- | --- |
+| Consultar tarifas vigentes | `GET /api/cost-settings/current` |
+| Consultar historial de tarifas | `GET /api/cost-settings` |
+| Registrar tarifas | `POST /api/cost-settings` |
+| Simular un cálculo | `POST /api/cost-estimates/preview` |
+| Consultar estimaciones | `GET /api/cost-estimates?productId=1` |
+| Guardar una estimación | `POST /api/cost-estimates` |
+| Seleccionar la vigente | `POST /api/cost-estimates/:id/current` |
+
+El historial y la creación de tarifas requieren `ADMINISTRADOR`. Las demás operaciones requieren un perfil activo. Una configuración recibe `filamentPricePerKg`, `electricityPricePerKwh`, `wearCostPerHour`, `laborCostPerHour` y una fecha `effectiveFrom` opcional en ISO 8601 con zona horaria. Omitir la fecha utiliza el instante del registro. La configuración vigente es la más reciente cuya fecha ya comenzó, con desempate por ID mayor. La consulta devuelve `null` cuando todavía no existe ninguna aplicable.
+
+La simulación responde `200` y recibe `{ "params": { "weightGrams": 100, "printHours": 2, "printMinutes": 30, "powerWatts": 200, "laborHours": 0.5, "extras": 300 } }`. Guardar agrega `productId` al mismo cuerpo y responde `201`. Cada POST de guardado confirmado crea un registro histórico.
+
+Las tarifas particulares `filamentPricePerKg`, `kwhCost`, `wearPerHour` y `laborRate` heredan la configuración vigente cuando se omiten. Un valor explícito, incluido cero, prevalece para ese cálculo. `costSettingId` permite elegir una configuración histórica o futura. Enviarlo como `null` indica un cálculo manual sin configuración; las tarifas omitidas toman cero. El peso, consumo, horas de trabajo y extras omitidos también toman cero. Los cuerpos rechazan resultados o propiedades desconocidas.
+
+Los parámetros decimales admiten hasta seis decimales y un máximo de `9999999.999999`. Las horas y minutos de impresión son enteros, con minutos entre 0 y 59 y duración total de hasta 2147483647 minutos. El cálculo redondea cada componente a dos decimales, mitad hacia arriba, usando aritmética decimal exacta. El total suma los componentes redondeados y admite hasta `9999999999.99`. Electricidad y desgaste utilizan el tiempo completo de impresión.
+
+El resultado contiene `timeHours`, `breakdown`, `total` y `suggestedPrices`. Los precios sugeridos usan multiplicadores fijos de 2, 3, 4 y 5 para Mayorista, Ganancia media, Estándar y Minorista. Cada estimación conserva todos los parámetros utilizados, sus componentes redondeados y sus precios sugeridos. Los cambios de tarifas posteriores conservan esos valores.
+
+La primera estimación de un producto queda vigente automáticamente. Seleccionar otra responde `200` y cambia únicamente su vigencia. Las estimaciones también pueden consultarse y seleccionarse para productos inactivos. El bloqueo del producto y un índice único parcial coordinan creaciones y selecciones simultáneas para mantener una sola vigente.
+
+`CostsService` concentra fórmulas, configuración aplicable, instantáneas y selección de vigencia. Productos consulta costos vigentes por lote; Ventas obtiene costos de estimaciones seleccionadas mediante la interfaz del módulo y el cliente de su transacción.
+
+La [migración de Costos](supabase/migrations/20261129020511_costos_estimaciones.sql) crea configuraciones y estimaciones, agrega su referencia a los detalles de venta, mantiene RLS y conserva el acceso exclusivo del backend. El peso permanece en `cost_estimates.weight_grams`.
 
 ## Estructura y convenciones
 
@@ -179,7 +209,7 @@ npm run test:e2e
 
 Para ejecutar lo compilado: `npm run start:prod` después de `npm run build`.
 
-Para incluir las pruebas de acceso, catálogo, inventario y ventas con PostgreSQL real, configurá `AUTH_TEST_DATABASE_URL` con una base local vacía llamada `auth_test` antes de ejecutar `npm run test:e2e`. La suite crea y elimina sus esquemas de prueba.
+Para incluir las pruebas de acceso, catálogo, inventario, ventas y costos con PostgreSQL real, configurá `AUTH_TEST_DATABASE_URL` con una base local vacía llamada `auth_test` antes de ejecutar `npm run test:e2e`. La suite crea y elimina sus esquemas de prueba.
 
 ## Migraciones
 

@@ -22,6 +22,10 @@ export function createOpenApiDocument(app: INestApplication): OpenAPIObject {
     )
     .addTag('Products', 'Consulta y administración del catálogo de productos.')
     .addTag(
+      'Costs',
+      'Tarifas, simulación, estimaciones históricas y selección del costo vigente.',
+    )
+    .addTag(
       'Sales',
       'Ventas mayoristas y minoristas, anulaciones y devoluciones.',
     )

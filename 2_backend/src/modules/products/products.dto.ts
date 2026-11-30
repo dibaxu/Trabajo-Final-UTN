@@ -10,7 +10,6 @@ import {
   IsIn,
   IsInt,
   IsNotEmpty,
-  IsNumber,
   IsOptional,
   IsString,
   Matches,
@@ -19,6 +18,7 @@ import {
   Min,
   ValidateIf,
 } from 'class-validator';
+import { IsDecimalNumber } from '../../common/decimal-number.js';
 
 const maxAmount = 9_999_999_999.99;
 const idSchema = {
@@ -162,7 +162,7 @@ export class CreateProductDto {
     example: 3500,
   })
   @ValidateIf((_object, value: unknown) => value !== undefined)
-  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsDecimalNumber(2)
   @Min(0)
   @Max(maxAmount)
   referenceSalePrice?: number;
@@ -178,7 +178,7 @@ export class CreateProductDto {
       'Costo cargado manualmente. null indica que todavía no se registró.',
   })
   @IsOptional()
-  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsDecimalNumber(2)
   @Min(0)
   @Max(maxAmount)
   manualCost?: number | null;
@@ -195,6 +195,18 @@ export class UpdateProductDto extends PartialType(
 ) {}
 
 export class ProductDto {
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    example: 1200.5,
+    description:
+      'Costo de la estimación vigente, o costo manual cuando todavía no hay estimación vigente.',
+  })
+  currentCost: number | null;
+
+  @ApiProperty({ type: 'integer', nullable: true, example: null })
+  currentEstimateId: number | null;
+
   @ApiProperty(idSchema)
   id: number;
 

@@ -8,6 +8,7 @@ import {
 import { DatabaseService } from '../../infrastructure/database/database.service.js';
 import type { TransactionClient } from '../../infrastructure/database/database.service.js';
 import { InventoryService } from '../inventory/inventory.service.js';
+import { CostsService } from '../costs/costs.service.js';
 import type { SaleStockRestoration } from '../inventory/inventory.service.js';
 import type {
   CreateReturnDto,
@@ -63,6 +64,14 @@ type ItemRow = Omit<
   lineCost: string;
   lineMargin: string;
   returnedQuantity: string;
+  costEstimateId: string | null;
+};
+type PricedSaleItem = Pick<
+  CreateSaleItemDto,
+  'productId' | 'quantity' | 'unitPrice' | 'costSource'
+> & {
+  unitCost: number;
+  costEstimateId: number | null;
 };
 type ReturnRow = Omit<
   SaleReturnDto,
@@ -129,26 +138,26 @@ function quantity(value: number): number {
   return value;
 }
 
-function mergeItems(input: readonly CreateSaleItemDto[]): CreateSaleItemDto[] {
+function mergeItems(input: readonly PricedSaleItem[]): PricedSaleItem[] {
   if (!input.length)
     throw new BadRequestException(
       'La venta debe incluir al menos un producto.',
     );
-  const merged = new Map<number, CreateSaleItemDto>();
+  const merged = new Map<number, PricedSaleItem>();
   for (const item of input) {
     quantity(item.quantity);
-    if (item.costSource !== 'MANUAL')
-      throw new BadRequestException('Indicá un costo manual por detalle.');
     cents(item.unitCost);
     cents(item.unitPrice);
     const previous = merged.get(item.productId);
     if (
       previous &&
       (previous.unitPrice !== item.unitPrice ||
-        previous.unitCost !== item.unitCost)
+        previous.unitCost !== item.unitCost ||
+        previous.costSource !== item.costSource ||
+        previous.costEstimateId !== item.costEstimateId)
     ) {
       throw new BadRequestException(
-        'Los detalles de un mismo producto deben tener el mismo precio y costo.',
+        'Los detalles de un mismo producto deben tener el mismo precio, origen y costo.',
       );
     }
     merged.set(item.productId, {
@@ -156,6 +165,7 @@ function mergeItems(input: readonly CreateSaleItemDto[]): CreateSaleItemDto[] {
       unitPrice: item.unitPrice,
       unitCost: item.unitCost,
       costSource: item.costSource,
+      costEstimateId: item.costEstimateId,
       quantity: quantity((previous?.quantity ?? 0) + item.quantity),
     });
   }
@@ -167,21 +177,22 @@ export class SalesService {
   constructor(
     @Inject(DatabaseService) private readonly db: DatabaseService,
     @Inject(InventoryService) private readonly inventory: InventoryService,
+    @Inject(CostsService) private readonly costs: CostsService,
   ) {}
 
   async create(input: CreateSaleDto, actorId: string): Promise<SaleDto> {
-    const items = mergeItems(input.items);
-    const amount = items.reduce(
-      (total, item) => total + cents(item.unitPrice) * BigInt(item.quantity),
-      0n,
-    );
-    const cost = items.reduce(
-      (total, item) => total + cents(item.unitCost) * BigInt(item.quantity),
-      0n,
-    );
-    const totalAmount = decimal(amount);
-    const totalCost = decimal(cost);
     return this.db.transaction(async (client) => {
+      const items = await this.resolveItems(input.items, client);
+      const amount = items.reduce(
+        (total, item) => total + cents(item.unitPrice) * BigInt(item.quantity),
+        0n,
+      );
+      const cost = items.reduce(
+        (total, item) => total + cents(item.unitCost) * BigInt(item.quantity),
+        0n,
+      );
+      const totalAmount = decimal(amount);
+      const totalCost = decimal(cost);
       const {
         rows: [sale],
       } = await client.query<{ id: string }>(
@@ -201,14 +212,16 @@ export class SalesService {
           const {
             rows: [inserted],
           } = await client.query<{ id: string }>(
-            `INSERT INTO public.sale_items (sale_id, product_id, cost_source, quantity, unit_price, unit_cost)
-             VALUES ($1, $2, 'MANUAL', $3, $4, $5) RETURNING id`,
+            `INSERT INTO public.sale_items (sale_id, product_id, cost_source, quantity, unit_price, unit_cost, cost_estimate_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
             [
               sale.id,
               item.productId,
+              item.costSource,
               item.quantity,
               decimal(cents(item.unitPrice)),
               decimal(cents(item.unitCost)),
+              item.costEstimateId,
             ],
           );
           references.set(item.productId, safeInteger(inserted.id));
@@ -346,6 +359,56 @@ export class SalesService {
     });
   }
 
+  private async resolveItems(
+    input: readonly CreateSaleItemDto[],
+    client: TransactionClient,
+  ): Promise<PricedSaleItem[]> {
+    for (const item of input) {
+      if (item.costSource === 'MANUAL') {
+        if (item.unitCost == null || item.costEstimateId != null) {
+          throw new BadRequestException(
+            'El costo manual requiere unitCost y debe omitir costEstimateId.',
+          );
+        }
+      } else if (item.costSource === 'ESTIMACION') {
+        if (
+          !Number.isSafeInteger(item.costEstimateId) ||
+          Number(item.costEstimateId) < 1 ||
+          item.unitCost != null
+        ) {
+          throw new BadRequestException(
+            'Elegí una estimación válida y omití unitCost.',
+          );
+        }
+      } else {
+        throw new BadRequestException('Elegí un origen de costo válido.');
+      }
+    }
+    const prices = await this.costs.getCostsForSale(
+      input
+        .filter((item) => item.costSource === 'ESTIMACION')
+        .map((item) => ({
+          productId: item.productId,
+          estimateId: item.costEstimateId!,
+        })),
+      client,
+    );
+    return mergeItems(
+      input.map((item) => ({
+        productId: item.productId,
+        quantity: item.quantity,
+        unitPrice: item.unitPrice,
+        costSource: item.costSource,
+        costEstimateId:
+          item.costSource === 'ESTIMACION' ? item.costEstimateId! : null,
+        unitCost:
+          item.costSource === 'MANUAL'
+            ? item.unitCost!
+            : prices.get(item.costEstimateId!)!,
+      })),
+    );
+  }
+
   private validateRange(filters: SalesFiltersDto): void {
     if (filters.from && filters.to && filters.from > filters.to) {
       throw new BadRequestException(
@@ -388,7 +451,7 @@ export class SalesService {
     const ids = sales.map((sale) => sale.id);
     const { rows: items } = await client.query<ItemRow>(
       `SELECT i.id, i.sale_id AS "saleId", i.product_id AS "productId", p.name AS "productName",
-         i.cost_source AS "costSource", i.quantity, i.unit_price AS "unitPrice", i.unit_cost AS "unitCost",
+         i.cost_source AS "costSource", i.cost_estimate_id AS "costEstimateId", i.quantity, i.unit_price AS "unitPrice", i.unit_cost AS "unitCost",
          i.line_total AS "lineTotal", i.line_cost AS "lineCost", i.line_margin AS "lineMargin",
          COALESCE((SELECT SUM(ri.quantity) FROM public.sale_return_items ri WHERE ri.sale_item_id = i.id), 0) AS "returnedQuantity"
        FROM public.sale_items i JOIN public.products p ON p.id = i.product_id
@@ -416,7 +479,8 @@ export class SalesService {
         productName: row.productName,
         quantity: row.quantity,
         costSource: row.costSource,
-        costEstimateId: null,
+        costEstimateId:
+          row.costEstimateId === null ? null : safeInteger(row.costEstimateId),
         unitPrice: Number(row.unitPrice),
         unitCost: Number(row.unitCost),
         lineTotal: Number(row.lineTotal),
