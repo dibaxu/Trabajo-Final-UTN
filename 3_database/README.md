@@ -2,22 +2,22 @@
 
 Motor: **PostgreSQL en Supabase**. Esta carpeta conserva documentación; el SQL ejecutable vive exclusivamente en [`2_backend/supabase/migrations`](../2_backend/supabase/migrations/).
 
-## Migración inicial
+## Migraciones
 
-[`20261009231732_schema_inicial.sql`](../2_backend/supabase/migrations/20261009231732_schema_inicial.sql) contiene el SQL fue creada con `supabase migration new schema_inicial`.
+El SQL ejecutable vive en [`2_backend/supabase/migrations`](../2_backend/supabase/migrations/). Cada archivo se aplica en orden de fecha:
 
-| Tabla | Contenido |
+| Migración | Contenido |
 | --- | --- |
-| `roles` | Roles del sistema; incluye ADMINISTRADOR. |
-| `profiles` | Perfil asociado a `auth.users` y a un rol. |
-| `product_categories` | Categorías de productos. |
-| `products` | Catálogo, categoría, precio de referencia y usuario creador. |
+| `20261009231732_schema_inicial.sql` | `roles`, `profiles`, `product_categories` y `products`; rol `ADMINISTRADOR`; RLS habilitado |
+| `20261017211747_acceso_por_invitacion.sql` | `profiles.invited_by` (quién invitó) |
+| `20261117000442_catalogo_productos.sql` | `products.manual_cost`; unicidad de nombre de categoría y SKU sin distinguir mayúsculas |
+| `20261121200218_inventario_movimientos.sql` | `stock_movements` (producción y ajustes) |
+| `20261122133649_ventas_anulaciones_devoluciones.sql` | `sales`, `sale_items`, `sale_returns`, `sale_return_items` y movimientos `VENTA`, `ANULACION`, `DEVOLUCION` |
+| `20261129020511_costos_estimaciones.sql` | `cost_settings`, `cost_estimates` y el origen del costo (`MANUAL` o `ESTIMACION`) en `sale_items` |
 
-Es una implementación parcial del [DER](../4_docs/diagrama-entidad-relacion.md). Costos, movimientos, ventas, devoluciones y gastos se agregarán en nuevas migraciones.
+Cada tabla, campo, tipo y restricción está descrito en el [diccionario de datos](../4_docs/diccionario-de-datos.md). Quedan por implementar las tablas de gastos; el [DER](../4_docs/diagrama-entidad-relacion.md) contiene el diseño completo.
 
-Las tablas tienen RLS habilitado y acceso revocado a `anon` y `authenticated`. El frontend no puede hacer CRUD directo mediante la Data API de Supabse. Nest accederá mediante PostgreSQL y deberá implementar autorización.
-
-La migración `20261017211747_acceso_por_invitacion.sql` agrega `profiles.invited_by` con su FK e índice. El [módulo de acceso](../4_docs/autenticacion.md) ya implementa autorización en Nest y consulta el estado actual del perfil y de `auth.sessions`. No se agregan permisos a la Data API.
+Todas las tablas tienen RLS habilitado y acceso revocado a `anon` y `authenticated`. El frontend no puede hacer CRUD directo mediante la Data API de Supabase: Nest accede por PostgreSQL e implementa la autorización. El [módulo de acceso](../4_docs/autenticacion.md) consulta el estado actual del perfil y de `auth.sessions`; no se agregan permisos a la Data API.
 
 ## Reconstrucción local para desarrollo
 
@@ -30,7 +30,7 @@ npm run db:reset
 npm run db:status
 ```
 
-`db:reset` ejecuta `supabase db reset --local`: descarta los datos locales y reconstruye la base usando todas las migraciones, seguidas de `seed.sql`. Supabase local crea previamente `auth.users` y los roles internos necesarios. El seed está preparado para datos ficticios y por ahora solo contiene comentarios.
+`db:reset` ejecuta `supabase db reset --local`: descarta los datos locales y reconstruye la base usando todas las migraciones, seguidas de `seed.sql`. Supabase local crea previamente `auth.users` y los roles internos necesarios. El seed está preparado para datos ficticios y por ahora solo contiene comentarios (ver pendientes en el README principal).
 
 Para conectar Nest al entorno local, copiá la URL PostgreSQL y los valores de API de `db:status` a tu `.env`, usá `DATABASE_SSL=false` y dejá `DATABASE_CA_PATH` vacío. No publiques las claves mostradas por ese comando.
 

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { saveSession } from '../../lib/session.js'
 import catalog from './modules/catalog.js'
 import stock from './modules/stock.js'
+import costs from './modules/costs.js'
+import sales from './modules/sales.js'
 
 // Prueba de contrato: la forma de las peticiones (ruta, método, cuerpo) contra lo que declara
 // 2_backend/openapi/openapi.json, con un `fetch` simulado.
@@ -27,7 +29,7 @@ beforeEach(() => {
 
 const product = (over = {}) => ({
   id: 1, name: 'Llavero', categoryId: 2, categoryName: 'Hogar', sku: null, description: null,
-  referenceSalePrice: 1500, manualCost: 800, isActive: true, imageUrl: null, stock: 4, ...over,
+  referenceSalePrice: 1500, manualCost: 800, currentCost: 800, currentEstimateId: null, isActive: true, imageUrl: null, stock: 4, ...over,
 })
 
 test('products.list arma la consulta y adapta el costo', async () => {
@@ -47,17 +49,27 @@ test('products.create envía solo campos permitidos', async () => {
 
 test('products.update cambia el estado con su propio endpoint', async () => {
   let n = 0
-  responder = () => product({ isActive: n++ === 0 }) // PATCH devuelve activo; se pide inactivo
+  responder = () => product({ isActive: n++ < 2 }) // GET y PATCH devuelven activo; se pide inactivo
   const result = await products.update(1, { ...product(), currentCost: 800, isActive: false })
-  assert.deepEqual(calls.map((c) => `${c.method} ${c.url}`), ['PATCH /api/products/1', 'PATCH /api/products/1/status'])
-  assert.deepEqual(calls[1].body, { isActive: false })
+  assert.deepEqual(calls.map((c) => `${c.method} ${c.url}`), ['GET /api/products/1', 'PATCH /api/products/1', 'PATCH /api/products/1/status'])
+  assert.deepEqual(calls[2].body, { isActive: false })
   assert.equal(result.isActive, false)
+})
+
+test('products.update no copia el costo de la estimación vigente como costo manual', async () => {
+  responder = () => product({ currentCost: 950, manualCost: 800, currentEstimateId: 4 })
+  await products.update(1, { name: 'B', currentCost: 950, isActive: true })
+  const patch = calls.find((c) => c.method === 'PATCH')
+  assert.equal('manualCost' in patch.body, false)
+  calls.length = 0
+  await products.update(1, { name: 'B', currentCost: 1000, isActive: true })
+  assert.equal(calls.find((c) => c.method === 'PATCH').body.manualCost, 1000)
 })
 
 test('products.update no llama a /status si el estado no cambia', async () => {
   responder = () => product()
   await products.update(1, { name: 'B', isActive: true })
-  assert.equal(calls.length, 1)
+  assert.deepEqual(calls.map((c) => `${c.method} ${c.url}`), ['PATCH /api/products/1'])
 })
 
 test('categories usa /product-categories', async () => {
@@ -83,4 +95,58 @@ test('stock: listado, movimientos, producción y ajustes', async () => {
   await stock.stock.adjust({ productId: 3, direction: 'INCREASE', quantity: 2, reason: 'inventario' })
   assert.equal(calls[3].url, '/api/stock/adjustments')
   assert.deepEqual(calls[3].body, { productId: 3, direction: 'INCREASE', quantity: 2, reason: 'inventario' })
+})
+
+test('costos: tarifas vigentes, historial y alta', async () => {
+  responder = () => ({ id: 1 })
+  await costs.costSettings.current()
+  await costs.costSettings.list()
+  await costs.costSettings.create({ filamentPricePerKg: 20000, electricityPricePerKwh: 150, wearCostPerHour: 50, laborCostPerHour: 3000, effectiveFrom: undefined })
+  assert.deepEqual(calls.map((c) => `${c.method} ${c.url}`), ['GET /api/cost-settings/current', 'GET /api/cost-settings', 'POST /api/cost-settings'])
+  assert.deepEqual(calls[2].body, { filamentPricePerKg: 20000, electricityPricePerKwh: 150, wearCostPerHour: 50, laborCostPerHour: 3000 })
+})
+
+test('costos: estimaciones (listado, alta y marcar vigente)', async () => {
+  responder = () => []
+  await costs.estimates.list({ productId: '3' })
+  await costs.estimates.list({})
+  await costs.estimates.create({ productId: '3', params: { weightGrams: 40, printHours: 1, printMinutes: 30 }, costSettingId: 2 })
+  await costs.estimates.setCurrent(8)
+  assert.deepEqual(calls.map((c) => `${c.method} ${c.url}`), [
+    'GET /api/cost-estimates?productId=3',
+    'GET /api/cost-estimates',
+    'POST /api/cost-estimates',
+    'POST /api/cost-estimates/8/current',
+  ])
+  assert.equal(calls[2].body.productId, 3)
+  assert.equal(calls[2].body.costSettingId, 2)
+  assert.equal(calls[2].body.params.printMinutes, 30)
+  assert.equal(calls[3].body, undefined)
+})
+
+test('ventas: listado con filtros, detalle y alta', async () => {
+  responder = () => []
+  await sales.sales.list({ from: '2026-11-01', to: '2026-11-30', saleType: 'MINORISTA', status: '' })
+  await sales.sales.get(5)
+  await sales.sales.create({
+    saleType: 'MAYORISTA',
+    notes: '',
+    items: [{ productId: 1, quantity: 3, unitPrice: 900, costSource: 'ESTIMACION', costEstimateId: 4 }],
+  })
+  assert.equal(calls[0].url, '/api/sales?from=2026-11-01&to=2026-11-30&saleType=MINORISTA')
+  assert.equal(calls[1].url, '/api/sales/5')
+  assert.deepEqual(calls[2].body, {
+    saleType: 'MAYORISTA',
+    notes: null,
+    items: [{ productId: 1, quantity: 3, unitPrice: 900, costSource: 'ESTIMACION', costEstimateId: 4 }],
+  })
+})
+
+test('ventas: anulación y devolución', async () => {
+  responder = () => ({ id: 5 })
+  await sales.sales.cancel(5, ' error de carga ')
+  await sales.sales.createReturn(5, { reason: 'falla', items: [{ saleItemId: 9, quantity: 1 }] })
+  assert.deepEqual(calls.map((c) => `${c.method} ${c.url}`), ['POST /api/sales/5/cancel', 'POST /api/sales/5/returns'])
+  assert.deepEqual(calls[0].body, { reason: 'error de carga' })
+  assert.deepEqual(calls[1].body, { reason: 'falla', items: [{ saleItemId: 9, quantity: 1 }] })
 })

@@ -21,7 +21,14 @@ export default {
     create: async (data) =>
       productFromApi(await authRequest('/products', json('POST', productToApi(data, { creating: true })))),
     update: async (id, data) => {
-      let product = await authRequest(`/products/${id}`, json('PATCH', productToApi(data)))
+      const body = productToApi(data)
+      if ('manualCost' in body) {
+        // Si hay una estimación vigente, el formulario muestra su costo: no se lo copia como costo
+        // manual salvo que la persona lo haya cambiado.
+        const current = await authRequest(`/products/${id}`)
+        if (current.currentEstimateId && Number(data.currentCost) === Number(current.currentCost)) delete body.manualCost
+      }
+      let product = await authRequest(`/products/${id}`, json('PATCH', body))
       // El estado activo/inactivo tiene su propio endpoint.
       if (data.isActive !== undefined && Boolean(data.isActive) !== product.isActive) {
         product = await authRequest(`/products/${id}/status`, json('PATCH', { isActive: Boolean(data.isActive) }))

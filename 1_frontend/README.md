@@ -16,7 +16,7 @@ Por defecto corre en **modo demo** (`VITE_API_MODE=mock`): un backend simulado e
 | Administrador | `admin@demo.com` | `Admin1234` |
 | Operador | `operador@demo.com` | `Operador1234` |
 
-El banner superior permite restablecer los datos de ejemplo. Para usar el backend real: `cp .env.example .env` y poner `VITE_API_MODE=http` (ver **INTEGRACION.md**).
+El banner superior permite restablecer los datos de ejemplo. Para usar el backend real: `cp .env.example .env` y poner `VITE_API_MODE=http` (ver **INTEGRACION.md**). En Netlify se definen `VITE_API_MODE=http` y `VITE_API_URL=https://<backend>.vercel.app/api` (ver `4_docs/despliegue.md`).
 
 Scripts: `npm run dev`, `npm run build`, `npm run lint`, `npm test` (reglas de negocio y cálculo, con el runner de Node).
 
@@ -38,24 +38,24 @@ El nombre y el logo se definen en `src/config/brand.js` y `public/logo.png` / `p
 
 ## Módulos y rutas
 
-El proyecto se entrega en dos partes que **no comparten archivos**: la parte 2 solo agrega archivos nuevos sobre la parte 1.
+Con `VITE_API_MODE=http` cada ruta funciona solo si el backend ya publicó su módulo (columna **Backend real**); las demás se muestran como "pronto". En modo demo todas funcionan.
 
-| Ruta | Historia | Acceso | Parte |
+| Ruta | Historia | Acceso | Backend real |
 | --- | --- | --- | --- |
-| `/login` | HU01 | público | 1 |
-| `/auth/accept-invitation` | HU01 / HU15 (enlace del correo de invitación) | público | — |
-| `/auth/reset-password`, `/auth/forgot-password` | HU01 (recuperar contraseña) | público | — |
-| `/productos`, `/productos/nuevo`, `/productos/:id` | HU02 | todos | 1 |
-| `/costos`, `/costos/historial` | HU03 | todos | 1 |
-| `/costos/parametros` | HU13 | administrador | 1 |
-| `/stock` (consulta + producción) | HU04, HU05 | todos | 1 |
-| `/stock` (ajuste) | HU06 | administrador | 1 |
-| `/stock/movimientos` | HU14 | administrador | 1 |
-| `/ventas`, `/ventas/nueva`, `/ventas/:id` | HU07, HU12 | todos | 2 |
-| anular / devolver (en `/ventas/:id`) | HU10, HU11 | administrador | 2 |
-| `/gastos` | HU08 | administrador | 2 |
-| `/dashboard` | HU09 | administrador* | 2 |
-| `/usuarios` | HU15 | administrador | 2 |
+| `/login` | HU01 | público | conectado |
+| `/auth/accept-invitation` | HU01 / HU15 (enlace del correo de invitación) | público | conectado |
+| `/auth/reset-password`, `/auth/forgot-password` | HU01 (recuperar contraseña) | público | conectado |
+| `/productos`, `/productos/nuevo`, `/productos/:id` | HU02 | todos | conectado |
+| `/costos`, `/costos/historial` | HU03 | todos | conectado |
+| `/costos/parametros` | HU13 | administrador | conectado |
+| `/stock` (consulta + producción) | HU04, HU05 | todos | conectado |
+| `/stock` (ajuste) | HU06 | administrador | conectado |
+| `/stock/movimientos` | HU14 | administrador | conectado |
+| `/ventas`, `/ventas/nueva`, `/ventas/:id` | HU07, HU12 | todos | conectado |
+| anular / devolver (en `/ventas/:id`) | HU10, HU11 | administrador | conectado |
+| `/gastos` | HU08 | administrador | pendiente |
+| `/dashboard` | HU09 | administrador* | pendiente |
+| `/usuarios` | HU15 | administrador | conectado |
 
 \* Los operadores pueden habilitarse con `OPERATOR_CAN_VIEW_DASHBOARD` en `src/features/auth/permissions.js`.
 
