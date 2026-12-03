@@ -41,9 +41,35 @@ La autorización cargada en Swagger se conserva solo mientras la página permane
 | `GET /api/users` | `usersList` | Administrador activo | `200 MemberDto[]` |
 | `POST /api/users/invitations` | `usersInvite` | Administrador activo | `202 MessageDto` |
 | `PATCH /api/users/{id}/status` | `usersSetStatus` | Administrador activo | `200 MemberDto` |
+| `GET /api/products` | `productsList` | Miembro activo | `200 ProductDto[]` |
+| `GET /api/products/{id}` | `productsGet` | Miembro activo | `200 ProductDto` |
+| `POST /api/products` | `productsCreate` | Administrador activo | `201 ProductDto` |
+| `PATCH /api/products/{id}` | `productsUpdate` | Administrador activo | `200 ProductDto` |
+| `PATCH /api/products/{id}/status` | `productsSetStatus` | Administrador activo | `200 ProductDto` |
+| `GET /api/product-categories` | `productCategoriesList` | Miembro activo | `200` lista de categorías |
+| `POST /api/product-categories` | `productCategoriesCreate` | Administrador activo | `201` categoría |
+| `PATCH /api/product-categories/{id}` | `productCategoriesUpdate` | Administrador activo | `200` categoría |
+| `GET /api/stock` | `stockList` | Miembro activo | `200 StockDto[]` |
+| `GET /api/stock/movements` | `stockMovements` | Administrador activo | `200 StockMovementDto[]` |
+| `POST /api/stock/production` | `stockRegisterProduction` | Miembro activo | `201 StockChangeDto` |
+| `POST /api/stock/adjustments` | `stockAdjust` | Administrador activo | `201 StockChangeDto` |
+| `GET /api/cost-settings/current` | `costSettingsCurrent` | Miembro activo | `200 CostSettingDto` o `null` |
+| `GET /api/cost-settings` | `costSettingsList` | Administrador activo | `200 CostSettingDto[]` |
+| `POST /api/cost-settings` | `costSettingsCreate` | Administrador activo | `201 CostSettingDto` |
+| `POST /api/cost-estimates/preview` | `costEstimatesPreview` | Miembro activo | `200 CalculatedEstimateDto` |
+| `GET /api/cost-estimates` | `costEstimatesList` | Miembro activo | `200 CostEstimateDto[]` |
+| `POST /api/cost-estimates` | `costEstimatesCreate` | Miembro activo | `201 CostEstimateDto` |
+| `POST /api/cost-estimates/{id}/current` | `costEstimatesSetCurrent` | Miembro activo | `200 CostEstimateDto` |
+| `GET /api/sales` | `salesList` | Miembro activo | `200 SaleDto[]` |
+| `GET /api/sales/{id}` | `salesGet` | Miembro activo | `200 SaleDto` |
+| `POST /api/sales` | `salesCreate` | Miembro activo | `201 SaleDto` |
+| `POST /api/sales/{id}/cancel` | `salesCancel` | Administrador activo | `200 SaleDto` |
+| `POST /api/sales/{id}/returns` | `salesCreateReturn` | Administrador activo | `201 SaleDto` |
 | `GET /api/health` | `healthCheck` | Público | `200 HealthDto` |
 
-El documento OpenAPI contiene las propiedades requeridas, restricciones, ejemplos, errores y descripciones de cada operación. Los módulos de productos, ventas, stock y reportes todavía no exponen endpoints. Su planificación continúa en [arquitectura](arquitectura.md).
+El documento OpenAPI contiene las propiedades requeridas, restricciones, ejemplos, errores y descripciones de cada operación. Las reglas de negocio de cada módulo (catálogo, inventario, ventas y costos) están en el [README del backend](../2_backend/README.md). **Pendientes:** gastos (HU08) y reportes (HU09) todavía no exponen endpoints; la forma propuesta está en [`1_frontend/INTEGRACION.md`](../1_frontend/INTEGRACION.md#contrato-de-la-parte-2-gastos-y-reportes-lo-que-falta-en-el-backend).
+
+El estado de cada módulo del lado del frontend (cuáles ya consumen la API real) figura en la misma guía de integración.
 
 ## Respuestas y errores
 
