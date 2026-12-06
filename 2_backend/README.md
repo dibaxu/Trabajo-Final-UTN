@@ -178,6 +178,61 @@ La primera estimación de un producto queda vigente automáticamente. Selecciona
 
 La [migración de Costos](supabase/migrations/20261129020511_costos_estimaciones.sql) crea configuraciones y estimaciones, agrega su referencia a los detalles de venta, mantiene RLS y conserva el acceso exclusivo del backend. El peso permanece en `cost_estimates.weight_grams`.
 
+## Gastos
+
+| Operación | Ruta |
+| --- | --- |
+| Consultar categorías | `GET /api/expense-categories` |
+| Consultar gastos | `GET /api/expenses?from=2026-12-01&to=2026-12-31&categoryId=1&status=ACTIVO` |
+| Consultar un gasto | `GET /api/expenses/:id` |
+| Registrar un gasto | `POST /api/expenses` |
+| Editar un gasto activo | `PATCH /api/expenses/:id` |
+| Anular un gasto | `POST /api/expenses/:id/void` |
+
+Todas las operaciones requieren `ADMINISTRADOR` activo. Las categorías iniciales son Insumos, Servicios, Transporte, Feria y Otros. La consulta incluye categorías inactivas para mostrar asignaciones históricas; los nuevos gastos y cambios de categoría requieren una categoría activa. Cada registro representa un egreso operativo adicional al costo de fabricación aplicado en las ventas.
+
+```json
+{
+  "categoryId": 3,
+  "incurredOn": "2026-12-06",
+  "amount": 1500.50,
+  "description": "Traslado a la feria"
+}
+```
+
+Registrar responde `201` con el gasto, su categoría y el responsable autenticado. El importe debe estar entre `0.01` y `9999999999.99`, con hasta dos decimales. La descripción es opcional, se recortan sus espacios y admite hasta 200 caracteres. Cada POST de creación confirmado representa un gasto nuevo.
+
+`incurredOn`, `from` y `to` son fechas de calendario `YYYY-MM-DD`. Ambos extremos del período se incluyen. La fecha del gasto se conserva como `date`; las fechas de creación, modificación y anulación se devuelven como instantes ISO 8601. La lista se ordena por fecha del gasto e identificador descendentes. Sin filtro de estado incluye `ACTIVO` y `ANULADO`.
+
+Editar responde `200`, conserva los campos omitidos y permite quitar la descripción enviando `null`. Puede conservarse la categoría actual cuando fue desactivada. El usuario y la fecha de creación permanecen asociados al registro original.
+
+Anular responde `200` y recibe un cuerpo vacío opcional. Registra el usuario autenticado y el instante de la operación, conservando fecha del gasto, importe, categoría y descripción. Un gasto anulado devuelve `409` ante otra anulación o una edición. Los gastos inexistentes devuelven `404`; datos inválidos o categorías inexistentes o inactivas al asignarlas devuelven `400`.
+
+`ExpensesService` concentra las reglas de registro, consulta, edición y anulación. Las escrituras usan transacciones y bloquean el gasto antes de comprobar su estado, coordinando solicitudes simultáneas. Los importes se guardan como `numeric` y los gastos operativos activos quedan disponibles para calcular el resultado del período.
+
+La [migración de Gastos](supabase/migrations/20261206140124_gastos_operativos.sql) crea categorías y gastos, carga las cinco categorías iniciales y agrega claves foráneas, índices, restricciones de estado y RLS con acceso exclusivo del backend.
+
+## Reportes y dashboard
+
+| Operación | Ruta |
+| --- | --- |
+| Consultar indicadores del dashboard | `GET /api/reports/dashboard?from=2026-12-01&to=2026-12-31` |
+| Consultar el resumen económico | `GET /api/reports/summary?from=2026-12-01&to=2026-12-31&saleType=MAYORISTA` |
+
+Ambas rutas requieren `ADMINISTRADOR` activo y comparten el mismo cálculo. Admiten `from`, `to` y `saleType`. Sin fechas consultan desde el primer día del mes actual hasta hoy en `America/Argentina/Buenos_Aires`. Si se omite `to`, se utiliza hoy; si se omite `from`, se utiliza el primer día del mes de `to`. Las fechas son `YYYY-MM-DD` y ambos extremos se incluyen.
+
+La respuesta contiene `from`, `to`, `saleType`, `revenue`, `cogs`, `grossMargin`, `expenses`, `netResult`, `units`, `salesCount`, `byType`, `byProduct` y `expensesByCategory`. El margen bruto es ingresos menos costo vendido; el resultado neto resta además los gastos operativos. Ambos tipos de venta siempre aparecen en `byType`, incluso cuando sus indicadores valen cero.
+
+El cálculo utiliza el precio y el costo históricos de los detalles de venta. Excluye las ventas anuladas y descuenta todas las devoluciones de las cantidades originales. Una devolución posterior corrige el reporte del período de la venta original. Las ventas totalmente devueltas conservan su conteo y aportan cero unidades e importes netos. El desglose por producto incluye únicamente cantidades netas positivas, con productos desactivados cuando tienen ventas históricas.
+
+Los gastos se toman por `incurredOn` y estado `ACTIVO`, incluidas sus categorías históricas inactivas. El filtro `saleType` limita las ventas y el desglose por producto; los gastos y su desglose corresponden al período completo. Por eso, al filtrar por tipo, `netResult` resta los gastos globales del período al margen de las ventas seleccionadas.
+
+Los productos se ordenan por ingresos descendentes, con desempate por ID. Las categorías de gasto se ordenan por importe descendente, con desempate por ID. Sin operaciones se devuelven indicadores en cero y listas vacías.
+
+`ReportsService` concentra la selección del período y las reglas de agregación. Una única consulta obtiene los desgloses sobre la misma instantánea de PostgreSQL. Los importes se agregan como `numeric` y se concilian en centavos enteros antes de devolver números JSON. Si un resultado excede la precisión numérica disponible, la API devuelve `400` para permitir acotar el período.
+
+El módulo utiliza las tablas existentes de ventas, devoluciones, productos y gastos. Swagger y el contrato OpenAPI describen las dos rutas y sus indicadores.
+
 ## Estructura y convenciones
 
 ```text
@@ -209,7 +264,7 @@ npm run test:e2e
 
 Para ejecutar lo compilado: `npm run start:prod` después de `npm run build`.
 
-Para incluir las pruebas de acceso, catálogo, inventario, ventas y costos con PostgreSQL real, configurá `AUTH_TEST_DATABASE_URL` con una base local vacía llamada `auth_test` antes de ejecutar `npm run test:e2e`. La suite crea y elimina sus esquemas de prueba.
+Para incluir las pruebas de todos los módulos, incluidos los reportes, con PostgreSQL real, configurá `AUTH_TEST_DATABASE_URL` con una base local vacía llamada `auth_test` antes de ejecutar `npm run test:e2e`. La suite crea y elimina sus esquemas de prueba.
 
 ## Migraciones
 
