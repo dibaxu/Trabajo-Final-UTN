@@ -4678,6 +4678,1170 @@
         ]
       }
     },
+    "/api/expense-categories": {
+      "get": {
+        "description": "Requiere administrador. Incluye categorías activas e inactivas para conservar las referencias históricas. Las categorías iniciales son Insumos, Servicios, Transporte, Feria y Otros.",
+        "operationId": "expenseCategoriesList",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Categorías ordenadas por nombre e identificador.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ExpenseCategoryDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credenciales, enlace o token inválidos, vencidos o revocados.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 401,
+                  "message": "Se requiere una sesión válida.",
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Perfil o rol sin acceso activo, permiso insuficiente o acción no permitida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 403,
+                  "message": "No tenés acceso activo a esta aplicación.",
+                  "error": "Forbidden"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Se alcanzó el límite de intentos de la API o del proveedor. Esperar antes de reintentar.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 429,
+                  "message": "ThrottlerException: Too Many Requests"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno; la respuesta no incluye detalles de infraestructura.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 500,
+                  "message": "Internal server error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "El servicio de autenticación o el envío de correo no están disponibles.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 503,
+                  "message": "El servicio de autenticación no está disponible.",
+                  "error": "Service Unavailable"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Lista categorías de gastos",
+        "tags": [
+          "Expenses"
+        ]
+      }
+    },
+    "/api/expenses": {
+      "get": {
+        "description": "Requiere administrador. from y to incluyen ambos días de calendario. Sin filtro de estado incluye ACTIVO y ANULADO. Los gastos se ordenan por fecha e identificador descendentes.",
+        "operationId": "expensesList",
+        "parameters": [
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "Primer día incluido.",
+            "schema": {
+              "format": "date",
+              "example": "2026-12-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "Último día incluido.",
+            "schema": {
+              "format": "date",
+              "example": "2026-12-31",
+              "type": "string"
+            }
+          },
+          {
+            "name": "categoryId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 9007199254740991,
+              "example": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ACTIVO",
+                "ANULADO"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Lista completa de gastos que cumplen los filtros.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ExpenseDto"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Cuerpo o parámetro inválido; también se rechazan propiedades desconocidas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 400,
+                  "message": [
+                    "email must be an email"
+                  ],
+                  "error": "Bad Request"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credenciales, enlace o token inválidos, vencidos o revocados.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 401,
+                  "message": "Se requiere una sesión válida.",
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Perfil o rol sin acceso activo, permiso insuficiente o acción no permitida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 403,
+                  "message": "No tenés acceso activo a esta aplicación.",
+                  "error": "Forbidden"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Se alcanzó el límite de intentos de la API o del proveedor. Esperar antes de reintentar.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 429,
+                  "message": "ThrottlerException: Too Many Requests"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno; la respuesta no incluye detalles de infraestructura.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 500,
+                  "message": "Internal server error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "El servicio de autenticación o el envío de correo no están disponibles.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 503,
+                  "message": "El servicio de autenticación no está disponible.",
+                  "error": "Service Unavailable"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Consulta gastos por período, categoría y estado",
+        "tags": [
+          "Expenses"
+        ]
+      },
+      "post": {
+        "description": "Requiere administrador, categoría activa, fecha de calendario e importe positivo de hasta dos decimales. La fecha de registro y el responsable se asignan en el servidor. Cada POST confirmado crea un gasto nuevo.",
+        "operationId": "expensesCreate",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateExpenseDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Gasto registrado como ACTIVO.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExpenseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Cuerpo o parámetro inválido; también se rechazan propiedades desconocidas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 400,
+                  "message": [
+                    "email must be an email"
+                  ],
+                  "error": "Bad Request"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credenciales, enlace o token inválidos, vencidos o revocados.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 401,
+                  "message": "Se requiere una sesión válida.",
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Perfil o rol sin acceso activo, permiso insuficiente o acción no permitida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 403,
+                  "message": "No tenés acceso activo a esta aplicación.",
+                  "error": "Forbidden"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Se alcanzó el límite de intentos de la API o del proveedor. Esperar antes de reintentar.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 429,
+                  "message": "ThrottlerException: Too Many Requests"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno; la respuesta no incluye detalles de infraestructura.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 500,
+                  "message": "Internal server error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "El servicio de autenticación o el envío de correo no están disponibles.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 503,
+                  "message": "El servicio de autenticación no está disponible.",
+                  "error": "Service Unavailable"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Registra un gasto operativo",
+        "tags": [
+          "Expenses"
+        ]
+      }
+    },
+    "/api/expenses/{id}": {
+      "get": {
+        "description": "Requiere administrador. Devuelve el gasto, su categoría y los datos de creación y anulación.",
+        "operationId": "expensesGet",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "minimum": 1,
+              "maximum": 9007199254740991,
+              "example": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Gasto encontrado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExpenseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Cuerpo o parámetro inválido; también se rechazan propiedades desconocidas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 400,
+                  "message": [
+                    "email must be an email"
+                  ],
+                  "error": "Bad Request"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credenciales, enlace o token inválidos, vencidos o revocados.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 401,
+                  "message": "Se requiere una sesión válida.",
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Perfil o rol sin acceso activo, permiso insuficiente o acción no permitida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 403,
+                  "message": "No tenés acceso activo a esta aplicación.",
+                  "error": "Forbidden"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "El gasto no existe.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Se alcanzó el límite de intentos de la API o del proveedor. Esperar antes de reintentar.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 429,
+                  "message": "ThrottlerException: Too Many Requests"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno; la respuesta no incluye detalles de infraestructura.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 500,
+                  "message": "Internal server error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "El servicio de autenticación o el envío de correo no están disponibles.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 503,
+                  "message": "El servicio de autenticación no está disponible.",
+                  "error": "Service Unavailable"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Consulta un gasto",
+        "tags": [
+          "Expenses"
+        ]
+      },
+      "patch": {
+        "description": "Requiere administrador. Conserva los campos omitidos y el responsable de creación. description acepta null para quitarla. Permite conservar una categoría histórica inactiva y asignar otra cuando está activa.",
+        "operationId": "expensesUpdate",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "minimum": 1,
+              "maximum": 9007199254740991,
+              "example": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateExpenseDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Gasto actualizado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExpenseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Cuerpo o parámetro inválido; también se rechazan propiedades desconocidas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 400,
+                  "message": [
+                    "email must be an email"
+                  ],
+                  "error": "Bad Request"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credenciales, enlace o token inválidos, vencidos o revocados.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 401,
+                  "message": "Se requiere una sesión válida.",
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Perfil o rol sin acceso activo, permiso insuficiente o acción no permitida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 403,
+                  "message": "No tenés acceso activo a esta aplicación.",
+                  "error": "Forbidden"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "El gasto no existe.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "El gasto está anulado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Se alcanzó el límite de intentos de la API o del proveedor. Esperar antes de reintentar.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 429,
+                  "message": "ThrottlerException: Too Many Requests"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno; la respuesta no incluye detalles de infraestructura.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 500,
+                  "message": "Internal server error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "El servicio de autenticación o el envío de correo no están disponibles.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 503,
+                  "message": "El servicio de autenticación no está disponible.",
+                  "error": "Service Unavailable"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Edita un gasto activo",
+        "tags": [
+          "Expenses"
+        ]
+      }
+    },
+    "/api/expenses/{id}/void": {
+      "post": {
+        "description": "Requiere administrador. Conserva la fecha, categoría, importe, descripción y responsable original. Registra usuario y fecha de anulación. Una segunda anulación devuelve 409.",
+        "operationId": "expensesVoid",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "minimum": 1,
+              "maximum": 9007199254740991,
+              "example": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "description": "Cuerpo vacío. El usuario y la fecha de anulación se asignan en el servidor.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoidExpenseDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Gasto anulado conservando sus datos.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExpenseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Cuerpo o parámetro inválido; también se rechazan propiedades desconocidas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 400,
+                  "message": [
+                    "email must be an email"
+                  ],
+                  "error": "Bad Request"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credenciales, enlace o token inválidos, vencidos o revocados.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 401,
+                  "message": "Se requiere una sesión válida.",
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Perfil o rol sin acceso activo, permiso insuficiente o acción no permitida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 403,
+                  "message": "No tenés acceso activo a esta aplicación.",
+                  "error": "Forbidden"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "El gasto no existe.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "El gasto ya está anulado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Se alcanzó el límite de intentos de la API o del proveedor. Esperar antes de reintentar.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 429,
+                  "message": "ThrottlerException: Too Many Requests"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno; la respuesta no incluye detalles de infraestructura.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 500,
+                  "message": "Internal server error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "El servicio de autenticación o el envío de correo no están disponibles.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 503,
+                  "message": "El servicio de autenticación no está disponible.",
+                  "error": "Service Unavailable"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Anula un gasto activo",
+        "tags": [
+          "Expenses"
+        ]
+      }
+    },
+    "/api/reports/dashboard": {
+      "get": {
+        "description": "Requiere administrador. Por defecto consulta el mes actual hasta hoy en Buenos Aires. Incluye ingresos, costos históricos, margen, gastos activos y resultado neto, con desgloses por tipo, producto y categoría de gasto. Las devoluciones se descuentan de la venta original y las ventas anuladas se excluyen. saleType limita las ventas y conserva todos los gastos del período.",
+        "operationId": "reportsDashboard",
+        "parameters": [
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "Primer día incluido. Por defecto usa el primer día del mes de to.",
+            "schema": {
+              "format": "date",
+              "example": "2026-12-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "Último día incluido. Por defecto usa hoy en America/Argentina/Buenos_Aires.",
+            "schema": {
+              "format": "date",
+              "example": "2026-12-31",
+              "type": "string"
+            }
+          },
+          {
+            "name": "saleType",
+            "required": false,
+            "in": "query",
+            "description": "Limita las ventas y los productos al tipo elegido. Los gastos corresponden al período completo.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "MAYORISTA",
+                "MINORISTA"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Indicadores calculados sobre una misma instantánea. Sin operaciones devuelve valores cero y listas vacías.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Cuerpo o parámetro inválido; también se rechazan propiedades desconocidas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 400,
+                  "message": [
+                    "email must be an email"
+                  ],
+                  "error": "Bad Request"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credenciales, enlace o token inválidos, vencidos o revocados.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 401,
+                  "message": "Se requiere una sesión válida.",
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Perfil o rol sin acceso activo, permiso insuficiente o acción no permitida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 403,
+                  "message": "No tenés acceso activo a esta aplicación.",
+                  "error": "Forbidden"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Se alcanzó el límite de intentos de la API o del proveedor. Esperar antes de reintentar.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 429,
+                  "message": "ThrottlerException: Too Many Requests"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno; la respuesta no incluye detalles de infraestructura.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 500,
+                  "message": "Internal server error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "El servicio de autenticación o el envío de correo no están disponibles.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 503,
+                  "message": "El servicio de autenticación no está disponible.",
+                  "error": "Service Unavailable"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Consulta los indicadores del dashboard",
+        "tags": [
+          "Reports"
+        ]
+      }
+    },
+    "/api/reports/summary": {
+      "get": {
+        "description": "Requiere administrador. Comparte el cálculo del dashboard, con filtros de fechas inclusivas y tipo de venta. Los gastos corresponden al período completo. Las ventas totalmente devueltas conservan su conteo y aportan cero unidades e importes netos.",
+        "operationId": "reportsSummary",
+        "parameters": [
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "Primer día incluido. Por defecto usa el primer día del mes de to.",
+            "schema": {
+              "format": "date",
+              "example": "2026-12-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "Último día incluido. Por defecto usa hoy en America/Argentina/Buenos_Aires.",
+            "schema": {
+              "format": "date",
+              "example": "2026-12-31",
+              "type": "string"
+            }
+          },
+          {
+            "name": "saleType",
+            "required": false,
+            "in": "query",
+            "description": "Limita las ventas y los productos al tipo elegido. Los gastos corresponden al período completo.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "MAYORISTA",
+                "MINORISTA"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resumen económico y desgloses del período solicitado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Cuerpo o parámetro inválido; también se rechazan propiedades desconocidas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 400,
+                  "message": [
+                    "email must be an email"
+                  ],
+                  "error": "Bad Request"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credenciales, enlace o token inválidos, vencidos o revocados.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 401,
+                  "message": "Se requiere una sesión válida.",
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Perfil o rol sin acceso activo, permiso insuficiente o acción no permitida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 403,
+                  "message": "No tenés acceso activo a esta aplicación.",
+                  "error": "Forbidden"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Se alcanzó el límite de intentos de la API o del proveedor. Esperar antes de reintentar.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 429,
+                  "message": "ThrottlerException: Too Many Requests"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno; la respuesta no incluye detalles de infraestructura.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 500,
+                  "message": "Internal server error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "El servicio de autenticación o el envío de correo no están disponibles.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "statusCode": 503,
+                  "message": "El servicio de autenticación no está disponible.",
+                  "error": "Service Unavailable"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Consulta el reporte económico del período",
+        "tags": [
+          "Reports"
+        ]
+      }
+    },
     "/api/health": {
       "get": {
         "description": "Endpoint público de disponibilidad. Ejecuta una consulta mínima a PostgreSQL; no requiere JWT y no usa el limitador de peticiones de acceso. El error 503 conserva el cuerpo de salud, distinto del formato general de errores.",
@@ -4730,6 +5894,14 @@
     {
       "name": "Products",
       "description": "Consulta y administración del catálogo de productos."
+    },
+    {
+      "name": "Reports",
+      "description": "Resumen económico y dashboard. Requiere ADMINISTRADOR activo."
+    },
+    {
+      "name": "Expenses",
+      "description": "Gastos operativos, categorías y anulación. Requiere ADMINISTRADOR activo."
     },
     {
       "name": "Costs",
@@ -6493,6 +7665,391 @@
         "required": [
           "reason",
           "items"
+        ]
+      },
+      "ExpenseCategoryDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "example": 1
+          },
+          "name": {
+            "type": "string",
+            "example": "Transporte"
+          },
+          "isActive": {
+            "type": "boolean",
+            "example": true
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "isActive"
+        ]
+      },
+      "ExpenseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "example": 1
+          },
+          "categoryId": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "example": 1
+          },
+          "categoryName": {
+            "type": "string",
+            "example": "Transporte"
+          },
+          "incurredOn": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-12-06"
+          },
+          "amount": {
+            "type": "number",
+            "minimum": 0.01,
+            "maximum": 9999999999.99,
+            "multipleOf": 0.01,
+            "example": 1500.5
+          },
+          "description": {
+            "type": "string",
+            "nullable": true,
+            "example": "Traslado a la feria."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ACTIVO",
+              "ANULADO"
+            ]
+          },
+          "createdBy": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "createdByName": {
+            "type": "string",
+            "example": "Pedro"
+          },
+          "voidedBy": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "voidedByName": {
+            "type": "string",
+            "nullable": true,
+            "example": null
+          },
+          "voidedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "categoryId",
+          "categoryName",
+          "incurredOn",
+          "amount",
+          "description",
+          "status",
+          "createdBy",
+          "createdByName",
+          "voidedBy",
+          "voidedByName",
+          "voidedAt",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "CreateExpenseDto": {
+        "type": "object",
+        "properties": {
+          "categoryId": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "example": 1
+          },
+          "incurredOn": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-12-06",
+            "description": "Fecha de calendario del gasto, en formato YYYY-MM-DD."
+          },
+          "amount": {
+            "type": "number",
+            "minimum": 0.01,
+            "maximum": 9999999999.99,
+            "multipleOf": 0.01,
+            "example": 1500.5
+          },
+          "description": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 200,
+            "example": "Traslado a la feria."
+          }
+        },
+        "required": [
+          "categoryId",
+          "incurredOn",
+          "amount"
+        ]
+      },
+      "UpdateExpenseDto": {
+        "type": "object",
+        "properties": {
+          "categoryId": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "example": 1
+          },
+          "incurredOn": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-12-06",
+            "description": "Fecha de calendario del gasto, en formato YYYY-MM-DD."
+          },
+          "amount": {
+            "type": "number",
+            "minimum": 0.01,
+            "maximum": 9999999999.99,
+            "multipleOf": 0.01,
+            "example": 1500.5
+          },
+          "description": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 200,
+            "example": "Traslado a la feria."
+          }
+        }
+      },
+      "VoidExpenseDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "ReportMetricsDto": {
+        "type": "object",
+        "properties": {
+          "revenue": {
+            "type": "number",
+            "minimum": 0,
+            "example": 3000
+          },
+          "cogs": {
+            "type": "number",
+            "minimum": 0,
+            "example": 2000
+          },
+          "grossMargin": {
+            "type": "number",
+            "example": 1000
+          },
+          "units": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 2
+          },
+          "salesCount": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 1,
+            "description": "Ventas confirmadas no anuladas, incluidas las totalmente devueltas."
+          }
+        },
+        "required": [
+          "revenue",
+          "cogs",
+          "grossMargin",
+          "units",
+          "salesCount"
+        ]
+      },
+      "ReportByTypeDto": {
+        "type": "object",
+        "properties": {
+          "MAYORISTA": {
+            "$ref": "#/components/schemas/ReportMetricsDto"
+          },
+          "MINORISTA": {
+            "$ref": "#/components/schemas/ReportMetricsDto"
+          }
+        },
+        "required": [
+          "MAYORISTA",
+          "MINORISTA"
+        ]
+      },
+      "ProductReportDto": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "integer",
+            "minimum": 1,
+            "example": 1
+          },
+          "productName": {
+            "type": "string",
+            "example": "Maceta geométrica"
+          },
+          "units": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 2
+          },
+          "revenue": {
+            "type": "number",
+            "minimum": 0,
+            "example": 3000
+          },
+          "cogs": {
+            "type": "number",
+            "minimum": 0,
+            "example": 2000
+          },
+          "grossMargin": {
+            "type": "number",
+            "example": 1000
+          }
+        },
+        "required": [
+          "productId",
+          "productName",
+          "units",
+          "revenue",
+          "cogs",
+          "grossMargin"
+        ]
+      },
+      "ExpenseCategoryReportDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "Transporte"
+          },
+          "amount": {
+            "type": "number",
+            "minimum": 0,
+            "example": 500
+          }
+        },
+        "required": [
+          "name",
+          "amount"
+        ]
+      },
+      "DashboardDto": {
+        "type": "object",
+        "properties": {
+          "revenue": {
+            "type": "number",
+            "minimum": 0,
+            "example": 3000
+          },
+          "cogs": {
+            "type": "number",
+            "minimum": 0,
+            "example": 2000
+          },
+          "grossMargin": {
+            "type": "number",
+            "example": 1000
+          },
+          "units": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 2
+          },
+          "salesCount": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 1,
+            "description": "Ventas confirmadas no anuladas, incluidas las totalmente devueltas."
+          },
+          "from": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-12-01"
+          },
+          "to": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-12-06"
+          },
+          "saleType": {
+            "type": "string",
+            "enum": [
+              "MAYORISTA",
+              "MINORISTA"
+            ],
+            "nullable": true,
+            "example": null
+          },
+          "expenses": {
+            "type": "number",
+            "minimum": 0,
+            "example": 500
+          },
+          "netResult": {
+            "type": "number",
+            "example": 500,
+            "description": "Ingresos menos costo vendido y gastos operativos del período."
+          },
+          "byType": {
+            "$ref": "#/components/schemas/ReportByTypeDto"
+          },
+          "byProduct": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductReportDto"
+            }
+          },
+          "expensesByCategory": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExpenseCategoryReportDto"
+            }
+          }
+        },
+        "required": [
+          "revenue",
+          "cogs",
+          "grossMargin",
+          "units",
+          "salesCount",
+          "from",
+          "to",
+          "saleType",
+          "expenses",
+          "netResult",
+          "byType",
+          "byProduct",
+          "expensesByCategory"
         ]
       },
       "HealthDto": {

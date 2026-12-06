@@ -12,6 +12,8 @@ import { ProductsService } from '../dist/modules/products/products.service.js';
 import { InventoryService } from '../dist/modules/inventory/inventory.service.js';
 import { SalesService } from '../dist/modules/sales/sales.service.js';
 import { CostsService } from '../dist/modules/costs/costs.service.js';
+import { ExpensesService } from '../dist/modules/expenses/expenses.service.js';
+import { ReportsService } from '../dist/modules/reports/reports.service.js';
 
 const databaseUrl = process.env.AUTH_TEST_DATABASE_URL;
 const a = '11111111-1111-4111-8111-111111111111';
@@ -20,7 +22,7 @@ const pending = '33333333-3333-4333-8333-333333333333';
 const sid = '44444444-4444-4444-8444-444444444444';
 
 describe.skipIf(!databaseUrl)(
-  'Acceso, catálogo, inventario y ventas en PostgreSQL real aislado',
+  'Módulos de negocio en PostgreSQL real aislado',
   () => {
     let pool: Pool;
     let repository: AuthRepository;
@@ -28,6 +30,8 @@ describe.skipIf(!databaseUrl)(
     let inventory: InventoryService;
     let sales: SalesService;
     let costs: CostsService;
+    let expenses: ExpensesService;
+    let reports: ReportsService;
     let ownsSchema = false;
 
     beforeAll(async () => {
@@ -70,6 +74,7 @@ describe.skipIf(!databaseUrl)(
         '20261121200218_inventario_movimientos.sql',
         '20261122133649_ventas_anulaciones_devoluciones.sql',
         '20261129020511_costos_estimaciones.sql',
+        '20261206140124_gastos_operativos.sql',
       ]) {
         await pool.query(
           await readFile(
@@ -84,12 +89,15 @@ describe.skipIf(!databaseUrl)(
       costs = new CostsService(database);
       products = new ProductsService(database, inventory, costs);
       sales = new SalesService(database, inventory, costs);
+      expenses = new ExpensesService(database);
+      reports = new ReportsService(database);
     });
 
     beforeEach(async () => {
       await pool.query(
-        'TRUNCATE public.cost_estimates, public.cost_settings, public.sales, public.stock_movements, public.products, public.product_categories, public.profiles, auth.sessions, auth.users CASCADE',
+        'TRUNCATE public.expenses, public.cost_estimates, public.cost_settings, public.sales, public.stock_movements, public.products, public.product_categories, public.profiles, auth.sessions, auth.users CASCADE',
       );
+      await pool.query('UPDATE public.expense_categories SET is_active = true');
       await pool.query(
         `INSERT INTO auth.users VALUES ($1, 'a@example.com', now()), ($2, 'b@example.com', now()), ($3, 'pending@example.com', NULL)`,
         [a, b, pending],
@@ -1139,6 +1147,660 @@ describe.skipIf(!databaseUrl)(
           [`public.${table}`],
         );
         expect(row).toMatchObject({ relrowsecurity: true, allowed: false });
+      }
+    });
+
+    async function expenseCategory(name = 'Insumos') {
+      return (await expenses.listCategories()).find(
+        (category) => category.name === name,
+      )!;
+    }
+
+    it('registra las cinco categorías iniciales y conserva fechas e importes al editar parcialmente', async () => {
+      expect(
+        (await expenses.listCategories()).map(({ name }) => name).sort(),
+      ).toEqual(['Feria', 'Insumos', 'Otros', 'Servicios', 'Transporte']);
+      const category = await expenseCategory('Transporte');
+      const created = await expenses.create(
+        {
+          categoryId: category.id,
+          incurredOn: '2026-12-06',
+          amount: 1500.5,
+          description: ' Traslado a feria ',
+        },
+        a,
+      );
+      expect(created).toMatchObject({
+        categoryName: 'Transporte',
+        incurredOn: '2026-12-06',
+        amount: 1500.5,
+        description: 'Traslado a feria',
+        status: 'ACTIVO',
+        createdBy: a,
+        voidedAt: null,
+        voidedBy: null,
+        voidedByName: null,
+      });
+      const edited = await expenses.update(created.id, { amount: 0.01 });
+      expect(edited).toMatchObject({
+        incurredOn: created.incurredOn,
+        description: created.description,
+        amount: 0.01,
+        createdBy: a,
+        createdAt: created.createdAt,
+      });
+      await expenses.update(created.id, { description: null });
+      expect((await expenses.get(created.id)).description).toBeNull();
+      await expenses.update(created.id, { amount: 9_999_999_999.99 });
+      expect((await expenses.get(created.id)).amount).toBe(9_999_999_999.99);
+      await expect(expenses.update(created.id, {})).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+    });
+
+    it('filtra fechas de calendario inclusivas, categoría y estado y ordena por fecha e ID', async () => {
+      const category = await expenseCategory();
+      const other = await expenseCategory('Otros');
+      await expenses.create(
+        { categoryId: category.id, incurredOn: '2026-12-05', amount: 10 },
+        a,
+      );
+      const first = await expenses.create(
+        { categoryId: category.id, incurredOn: '2026-12-06', amount: 20 },
+        a,
+      );
+      const second = await expenses.create(
+        { categoryId: category.id, incurredOn: '2026-12-06', amount: 30 },
+        b,
+      );
+      const third = await expenses.create(
+        { categoryId: other.id, incurredOn: '2026-12-06', amount: 40 },
+        a,
+      );
+      await expenses.create(
+        { categoryId: category.id, incurredOn: '2026-12-07', amount: 50 },
+        a,
+      );
+      await expenses.void(first.id, b);
+      expect(
+        (await expenses.list({ from: '2026-12-06', to: '2026-12-06' })).map(
+          ({ id }) => id,
+        ),
+      ).toEqual([third.id, second.id, first.id]);
+      expect(
+        (
+          await expenses.list({
+            from: '2026-12-06',
+            to: '2026-12-06',
+            categoryId: category.id,
+            status: 'ACTIVO',
+          })
+        ).map(({ id }) => id),
+      ).toEqual([second.id]);
+      expect(
+        (await expenses.list({ status: 'ANULADO' })).map(({ id }) => id),
+      ).toEqual([first.id]);
+      expect(await expenses.list({ from: '2027-01-01' })).toEqual([]);
+      await expect(
+        expenses.list({ from: '2026-12-07', to: '2026-12-06' }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      await pool.query("SET TIME ZONE 'Pacific/Auckland'");
+      try {
+        expect((await expenses.get(second.id)).incurredOn).toBe('2026-12-06');
+      } finally {
+        await pool.query("SET TIME ZONE 'America/Argentina/Buenos_Aires'");
+      }
+    });
+
+    it('mantiene categorías históricas inactivas y valida las nuevas asignaciones', async () => {
+      const category = await expenseCategory();
+      const other = await expenseCategory('Otros');
+      const created = await expenses.create(
+        { categoryId: category.id, incurredOn: '2026-12-06', amount: 10 },
+        a,
+      );
+      await pool.query(
+        'UPDATE public.expense_categories SET is_active = false WHERE id = ANY($1::bigint[])',
+        [[category.id, other.id]],
+      );
+      expect(
+        (
+          await expenses.update(created.id, {
+            categoryId: category.id,
+            description: 'Actualizado',
+          })
+        ).categoryId,
+      ).toBe(category.id);
+      await expect(
+        expenses.create(
+          { categoryId: category.id, incurredOn: '2026-12-06', amount: 10 },
+          a,
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      await expect(
+        expenses.update(created.id, { categoryId: other.id }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      await expect(
+        expenses.create(
+          {
+            categoryId: Number.MAX_SAFE_INTEGER,
+            incurredOn: '2026-12-06',
+            amount: 10,
+          },
+          a,
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect((await expenses.list({}))[0].categoryName).toBe(category.name);
+    });
+
+    it('anula conservando los datos originales y bloquea las modificaciones posteriores', async () => {
+      const category = await expenseCategory();
+      const created = await expenses.create(
+        {
+          categoryId: category.id,
+          incurredOn: '2026-12-06',
+          amount: 100.01,
+          description: 'Compra',
+        },
+        a,
+      );
+      const voided = await expenses.void(created.id, b);
+      expect(voided).toMatchObject({
+        status: 'ANULADO',
+        voidedBy: b,
+        createdBy: a,
+        createdAt: created.createdAt,
+        amount: 100.01,
+        description: 'Compra',
+        incurredOn: '2026-12-06',
+      });
+      expect(Number.isFinite(Date.parse(voided.voidedAt!))).toBe(true);
+      await expect(expenses.void(created.id, a)).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+      await expect(
+        expenses.update(created.id, { amount: 200 }),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(await expenses.list({ status: 'ACTIVO' })).toEqual([]);
+      expect(await expenses.get(created.id)).toEqual(voided);
+    });
+
+    it('serializa anulaciones simultáneas y coordina edición con anulación', async () => {
+      const category = await expenseCategory();
+      const created = await expenses.create(
+        { categoryId: category.id, incurredOn: '2026-12-06', amount: 10 },
+        a,
+      );
+      const outcomes = await Promise.allSettled([
+        expenses.void(created.id, a),
+        expenses.void(created.id, b),
+      ]);
+      expect(
+        outcomes.filter(({ status }) => status === 'fulfilled'),
+      ).toHaveLength(1);
+      expect(outcomes).toContainEqual(
+        expect.objectContaining({
+          status: 'rejected',
+          reason: expect.any(ConflictException),
+        }),
+      );
+      const next = await expenses.create(
+        { categoryId: category.id, incurredOn: '2026-12-06', amount: 10 },
+        a,
+      );
+      const edits = await Promise.allSettled([
+        expenses.update(next.id, { amount: 20 }),
+        expenses.void(next.id, b),
+      ]);
+      expect(edits[1].status).toBe('fulfilled');
+      const final = await expenses.get(next.id);
+      expect(final).toMatchObject({ status: 'ANULADO', voidedBy: b });
+      expect([10, 20]).toContain(final.amount);
+      await expect(
+        expenses.update(next.id, { amount: 30 }),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect((await expenses.get(next.id)).amount).toBe(final.amount);
+    });
+
+    it('revierte escrituras fallidas y devuelve 404 para gastos inexistentes', async () => {
+      const category = await expenseCategory();
+      const created = await expenses.create(
+        { categoryId: category.id, incurredOn: '2026-12-06', amount: 10 },
+        a,
+      );
+      await expect(expenses.void(created.id, pending)).rejects.toMatchObject({
+        code: '23503',
+      });
+      expect(await expenses.get(created.id)).toMatchObject({
+        status: 'ACTIVO',
+        voidedBy: null,
+        voidedAt: null,
+      });
+      await expect(
+        expenses.create(
+          { categoryId: category.id, incurredOn: '2026-12-06', amount: 10 },
+          pending,
+        ),
+      ).rejects.toMatchObject({ code: '23503' });
+      expect(await expenses.list({})).toHaveLength(1);
+      await expect(
+        expenses.get(Number.MAX_SAFE_INTEGER),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      await expect(
+        expenses.update(Number.MAX_SAFE_INTEGER, { amount: 1 }),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      await expect(
+        expenses.void(Number.MAX_SAFE_INTEGER, a),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('protege gastos con RLS y restricciones de importe y estado', async () => {
+      for (const table of ['expenses', 'expense_categories']) {
+        const {
+          rows: [row],
+        } = await pool.query(
+          "SELECT relrowsecurity, has_table_privilege('anon', oid, 'SELECT,INSERT,UPDATE,DELETE') AS anon, has_table_privilege('authenticated', oid, 'SELECT,INSERT,UPDATE,DELETE') AS authenticated FROM pg_class WHERE oid = $1::regclass",
+          [`public.${table}`],
+        );
+        expect(row).toMatchObject({
+          relrowsecurity: true,
+          anon: false,
+          authenticated: false,
+        });
+      }
+      const category = await expenseCategory();
+      await expect(
+        pool.query(
+          "INSERT INTO public.expenses (category_id, incurred_on, amount, created_by) VALUES ($1, '2026-12-06', 0, $2)",
+          [category.id, a],
+        ),
+      ).rejects.toMatchObject({ code: '23514' });
+      const created = await expenses.create(
+        { categoryId: category.id, incurredOn: '2026-12-06', amount: 10 },
+        a,
+      );
+      await expect(
+        pool.query(
+          "UPDATE public.expenses SET status = 'ANULADO' WHERE id = $1",
+          [created.id],
+        ),
+      ).rejects.toMatchObject({ code: '23514' });
+      expect((await expenses.get(created.id)).status).toBe('ACTIVO');
+    });
+
+    const december = { from: '2026-12-01', to: '2026-12-31' };
+
+    async function datedSale(
+      type: 'MAYORISTA' | 'MINORISTA',
+      items: {
+        productId: number;
+        quantity: number;
+        unitPrice: number;
+        unitCost: number;
+        costSource: 'MANUAL';
+      }[],
+      date = '2026-12-06T15:00:00Z',
+    ) {
+      const sale = await sales.create({ saleType: type, items }, a);
+      await pool.query('UPDATE public.sales SET sold_at = $2 WHERE id = $1', [
+        sale.id,
+        date,
+      ]);
+      return sale;
+    }
+
+    it('devuelve reportes vacíos con ambos tipos y todos los indicadores en cero', async () => {
+      expect(await reports.summary(december)).toMatchObject({
+        ...december,
+        saleType: null,
+        revenue: 0,
+        cogs: 0,
+        grossMargin: 0,
+        units: 0,
+        salesCount: 0,
+        expenses: 0,
+        netResult: 0,
+        byProduct: [],
+        expensesByCategory: [],
+        byType: {
+          MAYORISTA: { salesCount: 0, revenue: 0 },
+          MINORISTA: { salesCount: 0, revenue: 0 },
+        },
+      });
+    });
+
+    it('concilia ventas, devoluciones, anulaciones y gastos con los desgloses', async () => {
+      const first = await stockedProduct('Llaveros', 20);
+      const second = await stockedProduct('Macetas', 20);
+      const wholesale = await datedSale('MAYORISTA', [
+        { ...saleItem(first.id, 4), unitPrice: 10, unitCost: 4 },
+        { ...saleItem(second.id, 2), unitPrice: 20, unitCost: 5 },
+      ]);
+      await datedSale('MINORISTA', [
+        { ...saleItem(first.id, 3), unitPrice: 12, unitCost: 4 },
+      ]);
+      const cancelled = await datedSale('MINORISTA', [
+        { ...saleItem(second.id), unitPrice: 99, unitCost: 10 },
+      ]);
+      await sales.cancel(cancelled.id, 'Error', b);
+      const fullyReturned = await datedSale('MINORISTA', [
+        { ...saleItem(second.id, 2), unitPrice: 30, unitCost: 7 },
+      ]);
+      await sales.createReturn(
+        fullyReturned.id,
+        {
+          reason: 'Devolución total',
+          items: [{ saleItemId: fullyReturned.items[0].id, quantity: 2 }],
+        },
+        b,
+      );
+      const firstItemId = wholesale.items.find(
+        ({ productId }) => productId === first.id,
+      )!.id;
+      await sales.createReturn(
+        wholesale.id,
+        {
+          reason: 'Primera devolución',
+          items: [{ saleItemId: firstItemId, quantity: 1 }],
+        },
+        b,
+      );
+      await sales.createReturn(
+        wholesale.id,
+        {
+          reason: 'Segunda devolución',
+          items: [{ saleItemId: firstItemId, quantity: 1 }],
+        },
+        b,
+      );
+      const transport = await expenseCategory('Transporte');
+      const fair = await expenseCategory('Feria');
+      for (const amount of [5, 2])
+        await expenses.create(
+          { categoryId: transport.id, incurredOn: '2026-12-06', amount },
+          a,
+        );
+      await expenses.create(
+        { categoryId: fair.id, incurredOn: '2026-12-06', amount: 8 },
+        a,
+      );
+      const voided = await expenses.create(
+        { categoryId: transport.id, incurredOn: '2026-12-06', amount: 99 },
+        a,
+      );
+      await expenses.void(voided.id, b);
+      await products.setProductStatus(first.id, false);
+      await products.setProductStatus(second.id, false);
+      await pool.query(
+        'UPDATE public.expense_categories SET is_active = false WHERE id = $1',
+        [transport.id],
+      );
+      const report = await reports.summary(december);
+      expect(report).toMatchObject({
+        revenue: 96,
+        cogs: 30,
+        grossMargin: 66,
+        units: 7,
+        salesCount: 3,
+        expenses: 15,
+        netResult: 51,
+        byType: {
+          MAYORISTA: {
+            revenue: 60,
+            cogs: 18,
+            grossMargin: 42,
+            units: 4,
+            salesCount: 1,
+          },
+          MINORISTA: {
+            revenue: 36,
+            cogs: 12,
+            grossMargin: 24,
+            units: 3,
+            salesCount: 2,
+          },
+        },
+        byProduct: [
+          {
+            productId: first.id,
+            productName: 'Llaveros',
+            units: 5,
+            revenue: 56,
+            cogs: 20,
+            grossMargin: 36,
+          },
+          {
+            productId: second.id,
+            productName: 'Macetas',
+            units: 2,
+            revenue: 40,
+            cogs: 10,
+            grossMargin: 30,
+          },
+        ],
+        expensesByCategory: [
+          { name: 'Feria', amount: 8 },
+          { name: 'Transporte', amount: 7 },
+        ],
+      });
+      const recordedSales = (await sales.list(december)).filter(
+        ({ status }) => status !== 'ANULADA',
+      );
+      expect(report.salesCount).toBe(recordedSales.length);
+      const netRevenue = recordedSales
+        .flatMap(({ items }) => items)
+        .reduce(
+          (sum, item) =>
+            sum + (item.quantity - item.returnedQuantity) * item.unitPrice,
+          0,
+        );
+      expect(report.revenue).toBe(netRevenue);
+      const activeExpenses = await expenses.list({
+        ...december,
+        status: 'ACTIVO',
+      });
+      expect(report.expenses).toBe(
+        activeExpenses.reduce((sum, item) => sum + item.amount, 0),
+      );
+      expect(
+        report.byProduct.reduce((sum, product) => sum + product.revenue, 0),
+      ).toBe(report.revenue);
+    });
+
+    it('calcula pérdidas y refleja modificaciones y anulaciones de gastos', async () => {
+      const category = await expenseCategory();
+      const expense = await expenses.create(
+        { categoryId: category.id, incurredOn: '2026-12-06', amount: 10.25 },
+        a,
+      );
+      expect(await reports.summary(december)).toMatchObject({
+        revenue: 0,
+        cogs: 0,
+        grossMargin: 0,
+        expenses: 10.25,
+        netResult: -10.25,
+      });
+      await expenses.update(expense.id, { amount: 20.1 });
+      expect((await reports.summary(december)).netResult).toBe(-20.1);
+      await expenses.void(expense.id, b);
+      expect(await reports.summary(december)).toMatchObject({
+        expenses: 0,
+        netResult: 0,
+        expensesByCategory: [],
+      });
+    });
+
+    it('aplica los límites inclusivos de Buenos Aires y las fechas de gastos sin desplazarlas', async () => {
+      const product = await stockedProduct();
+      for (const date of [
+        '2026-12-01T02:59:59.999Z',
+        '2026-12-01T03:00:00Z',
+        '2027-01-01T02:59:59.999Z',
+        '2027-01-01T03:00:00Z',
+      ])
+        await datedSale(
+          'MAYORISTA',
+          [{ ...saleItem(product.id), unitPrice: 10, unitCost: 4 }],
+          date,
+        );
+      const category = await expenseCategory();
+      for (const [date, amount] of [
+        ['2026-11-30', 100],
+        ['2026-12-01', 1],
+        ['2026-12-31', 2],
+        ['2027-01-01', 100],
+      ] as const)
+        await expenses.create(
+          { categoryId: category.id, incurredOn: date, amount },
+          a,
+        );
+      expect(await reports.summary(december)).toMatchObject({
+        revenue: 20,
+        cogs: 8,
+        units: 2,
+        salesCount: 2,
+        expenses: 3,
+        netResult: 9,
+      });
+    });
+
+    it('imputa devoluciones posteriores al período de la venta original', async () => {
+      const product = await stockedProduct();
+      const sale = await datedSale(
+        'MINORISTA',
+        [{ ...saleItem(product.id, 3), unitPrice: 10, unitCost: 4 }],
+        '2026-11-10T15:00:00Z',
+      );
+      await sales.createReturn(
+        sale.id,
+        {
+          reason: 'Devolución posterior',
+          items: [{ saleItemId: sale.items[0].id, quantity: 1 }],
+        },
+        b,
+      );
+      await pool.query(
+        "UPDATE public.sale_returns SET returned_at = '2026-12-15T15:00:00Z' WHERE sale_id = $1",
+        [sale.id],
+      );
+      const november = { from: '2026-11-01', to: '2026-11-30' };
+      expect(await reports.summary(november)).toMatchObject({
+        revenue: 20,
+        cogs: 8,
+        units: 2,
+        salesCount: 1,
+      });
+      expect(await reports.summary(december)).toMatchObject({
+        revenue: 0,
+        cogs: 0,
+        units: 0,
+        salesCount: 0,
+      });
+      await sales.createReturn(
+        sale.id,
+        {
+          reason: 'Devolución restante',
+          items: [{ saleItemId: sale.items[0].id, quantity: 2 }],
+        },
+        b,
+      );
+      expect(await reports.summary(november)).toMatchObject({
+        revenue: 0,
+        cogs: 0,
+        units: 0,
+        salesCount: 1,
+        byProduct: [],
+      });
+    });
+
+    it('filtra ventas por tipo y conserva los gastos globales del período', async () => {
+      const first = await stockedProduct('Primero');
+      const second = await stockedProduct('Segundo');
+      await datedSale('MAYORISTA', [
+        { ...saleItem(first.id), unitPrice: 10, unitCost: 4 },
+      ]);
+      await datedSale('MINORISTA', [
+        { ...saleItem(second.id), unitPrice: 20, unitCost: 5 },
+      ]);
+      const category = await expenseCategory();
+      await expenses.create(
+        { categoryId: category.id, incurredOn: '2026-12-06', amount: 3 },
+        a,
+      );
+      const report = await reports.summary({
+        ...december,
+        saleType: 'MAYORISTA',
+      });
+      expect(report).toMatchObject({
+        saleType: 'MAYORISTA',
+        revenue: 10,
+        cogs: 4,
+        expenses: 3,
+        netResult: 3,
+        salesCount: 1,
+        byType: {
+          MAYORISTA: { salesCount: 1 },
+          MINORISTA: { salesCount: 0, revenue: 0 },
+        },
+      });
+      expect(report.byProduct.map(({ productId }) => productId)).toEqual([
+        first.id,
+      ]);
+    });
+
+    it('conserva centavos al conciliar tipos, productos y gastos', async () => {
+      const product = await stockedProduct();
+      await datedSale('MAYORISTA', [
+        { ...saleItem(product.id), unitPrice: 0.1, unitCost: 0.05 },
+      ]);
+      await datedSale('MINORISTA', [
+        { ...saleItem(product.id), unitPrice: 0.2, unitCost: 0.1 },
+      ]);
+      const category = await expenseCategory();
+      await expenses.create(
+        { categoryId: category.id, incurredOn: '2026-12-06', amount: 0.4 },
+        a,
+      );
+      expect(await reports.summary(december)).toMatchObject({
+        revenue: 0.3,
+        cogs: 0.15,
+        grossMargin: 0.15,
+        expenses: 0.4,
+        netResult: -0.25,
+        byProduct: [{ revenue: 0.3, cogs: 0.15, grossMargin: 0.15 }],
+      });
+    });
+
+    it('consulta datos confirmados sin bloquearse ante cambios pendientes de otras transacciones', async () => {
+      const product = await stockedProduct();
+      const sale = await datedSale('MINORISTA', [
+        { ...saleItem(product.id), unitPrice: 10, unitCost: 4 },
+      ]);
+      const category = await expenseCategory();
+      const expense = await expenses.create(
+        { categoryId: category.id, incurredOn: '2026-12-06', amount: 2 },
+        a,
+      );
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query(
+          "UPDATE public.sales SET status = 'ANULADA', cancelled_by = $2, cancelled_at = now(), cancellation_reason = 'Pendiente' WHERE id = $1",
+          [sale.id, b],
+        );
+        await client.query(
+          'UPDATE public.expenses SET amount = 200 WHERE id = $1',
+          [expense.id],
+        );
+        expect(await reports.summary(december)).toMatchObject({
+          revenue: 10,
+          cogs: 4,
+          expenses: 2,
+          netResult: 4,
+        });
+      } finally {
+        await client.query('ROLLBACK');
+        client.release();
       }
     });
 

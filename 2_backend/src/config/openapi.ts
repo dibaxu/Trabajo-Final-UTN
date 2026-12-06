@@ -22,6 +22,14 @@ export function createOpenApiDocument(app: INestApplication): OpenAPIObject {
     )
     .addTag('Products', 'Consulta y administración del catálogo de productos.')
     .addTag(
+      'Reports',
+      'Resumen económico y dashboard. Requiere ADMINISTRADOR activo.',
+    )
+    .addTag(
+      'Expenses',
+      'Gastos operativos, categorías y anulación. Requiere ADMINISTRADOR activo.',
+    )
+    .addTag(
       'Costs',
       'Tarifas, simulación, estimaciones históricas y selección del costo vigente.',
     )
