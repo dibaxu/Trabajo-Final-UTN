@@ -176,3 +176,20 @@ export function returnToApi({ reason, items = [] }) {
 export function cancelToApi(reason) {
   return { reason: String(reason ?? '').trim() }
 }
+
+// ---------------------------------------------------------------------------------------------
+// Gastos y resumen (HU08, HU09)
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Interfaz → POST /expenses y PATCH /expenses/:id (mismos campos). Descripción vacía → `null`;
+ * el estado, el autor y la anulación los asigna el servidor.
+ */
+export function expenseToApi(data) {
+  return {
+    categoryId: Number(data.categoryId),
+    incurredOn: data.incurredOn,
+    amount: toNumber(data.amount),
+    description: nullIfBlank(data.description),
+  }
+}

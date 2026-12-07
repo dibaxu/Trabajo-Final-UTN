@@ -6,6 +6,7 @@ import {
   categoryToApi,
   costSettingToApi,
   estimateParamsToApi,
+  expenseToApi,
   estimateToApi,
   movementFromApi,
   productFromApi,
@@ -133,4 +134,12 @@ test('devoluciones y anulaciones arman el cuerpo del backend', () => {
     items: [{ saleItemId: 4, quantity: 1 }],
   })
   assert.deepEqual(cancelToApi(' error de carga '), { reason: 'error de carga' })
+})
+
+test('expenseToApi arma el cuerpo de gastos sin campos del servidor', () => {
+  assert.deepEqual(
+    expenseToApi({ categoryId: '2', incurredOn: '2026-12-01', amount: '1500.50', description: '  ', status: 'ANULADO', id: 9 }),
+    { categoryId: 2, incurredOn: '2026-12-01', amount: 1500.5, description: null },
+  )
+  assert.equal(expenseToApi({ categoryId: 1, incurredOn: '2026-12-01', amount: 10, description: ' Filamento ' }).description, 'Filamento')
 })

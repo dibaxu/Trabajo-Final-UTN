@@ -10,10 +10,12 @@ El frontend consume una capa de servicios (`src/services/index.js`). Con `VITE_A
 | Stock (listado, movimientos, producción, ajustes) | `stock` | Conectado (`services/http/modules/stock.js`) |
 | Costos (parámetros y estimaciones) | `costSettings`, `estimates` | Conectado (`services/http/modules/costs.js`) |
 | Ventas, anulaciones y devoluciones | `sales` | Conectado (`services/http/modules/sales.js`) |
-| Gastos | `expenses` | **Pendiente en el backend** (sin endpoints ni tablas) |
-| Resumen (dashboard) | `reports` | **Pendiente en el backend** (sin endpoints) |
+| Gastos | `expenses` | Conectado (`services/http/modules/expenses.js`) |
+| Resumen (dashboard) | `reports` | Conectado (`services/http/modules/reports.js`) |
 
-Los módulos pendientes aparecen en el menú como "pronto" y sus rutas muestran "Módulo en desarrollo" (se decide con `needs` en cada `module.js`). Al agregar `services/http/modules/<modulo>.js`, el módulo se habilita solo. Para gastos y reportes, el contrato que espera la interfaz y los dos archivos listos para copiar están más abajo (**Contrato de la parte 2**).
+**Todos los módulos de la interfaz ya usan el backend real.** Si en el futuro se agrega un módulo nuevo y el backend todavía no lo tiene, aparece en el menú como "pronto" y su ruta muestra "Módulo en desarrollo" (se decide con `needs` en cada `module.js`; al agregar `services/http/modules/<modulo>.js` se habilita solo).
+
+Pendiente en el backend: **imágenes de productos** (Supabase Storage). Hasta entonces el formulario de producto no muestra la carga de imagen en modo `http` y la API devuelve `imageUrl: null`.
 
 Diferencias entre la interfaz y el backend, resueltas en `services/http/adapters.js` (con pruebas en `adapters.test.js` y `contract.test.js`):
 
@@ -69,62 +71,28 @@ Movimientos de stock: `PRODUCCION`, `VENTA`, `DEVOLUCION`, `ANULACION`, `AJUSTE_
 El front oculta lo que no corresponde según `src/features/auth/permissions.js`, pero el backend debe validarlo (`@AdminOnly()`): ajustes de stock, movimientos, parámetros de costos y, anulaciones, devoluciones, usuarios y, cuando existan, gastos y (salvo que se habilite) el resumen. El MVP solo tiene el rol `ADMINISTRADOR`; la interfaz ya contempla `OPERADOR` (HU01/HU15) para cuando se agregue.
 
 
-## Contrato de la parte 2 (gastos y reportes): lo que falta en el backend
+## Contrato de la parte 2 (gastos y resumen, implementado en el backend)
 
-El backend todavía no tiene tablas ni endpoints para HU08 (gastos) ni HU09 (resumen). La interfaz ya está lista y espera la misma forma de datos que su backend simulado (`src/services/mock/ops/expenses.js` y `reports.js`, con pruebas en `parte2.test.js`). Se propone:
+Tablas `expense_categories` y `expenses` (migración `20261206140124_gastos_operativos.sql`, con las categorías iniciales Insumos, Servicios, Transporte, Feria y Otros). Todos los endpoints requieren administrador.
 
-| Servicio (`api.…`) | Endpoint propuesto | Notas |
+| Servicio (`api.…`) | Endpoint | Notas |
 | --- | --- | --- |
-| `expenses.categories` | `GET /expense-categories` | `[{id, name}]`. |
-| `expenses.list` | `GET /expenses?from&to&categoryId&status=ACTIVO\|ANULADO` | Cada gasto: `{id, categoryId, categoryName, incurredOn (YYYY-MM-DD), amount, description, status, createdBy, createdByName, voidedBy, voidedAt, createdAt, updatedAt}`. Orden: fecha desc. |
-| `expenses.create` | `POST /expenses` | `{categoryId, incurredOn, amount > 0, description (≤ 200)}`. |
-| `expenses.update` | `PATCH /expenses/:id` | Mismos campos; 409 si el gasto está anulado. |
-| `expenses.void` | `POST /expenses/:id/void` | 409 si ya está anulado. Los gastos no se borran. |
-| `reports.dashboard` | `GET /reports/dashboard?from&to` | Ver la forma abajo. Admin (o también operador si se habilita). |
+| `expenses.categories` | `GET /expense-categories` | `[{id, name, isActive}]`; incluye inactivas para conservar referencias. |
+| `expenses.list` | `GET /expenses?from&to&categoryId&status` | `from`/`to` incluyen ambos días. Sin `status` trae `ACTIVO` y `ANULADO`. Orden: fecha desc. |
+| `expenses.get` | `GET /expenses/:id` | |
+| `expenses.create` | `POST /expenses` | `{categoryId, incurredOn (YYYY-MM-DD), amount (0,01 a 9.999.999.999,99), description?}`. `description` ≤ 200 caracteres o `null`. |
+| `expenses.update` | `PATCH /expenses/:id` | Mismos campos; `409` si el gasto está anulado. |
+| `expenses.void` | `POST /expenses/:id/void` | Sin cuerpo; el servidor registra quién y cuándo. `409` si ya estaba anulado. Los gastos no se borran. |
+| `reports.dashboard` | `GET /reports/dashboard?from&to&saleType` | Por defecto, el mes actual hasta hoy (Buenos Aires). `/reports/summary` devuelve lo mismo. |
 
-Forma de `reports.dashboard`: `{from, to, revenue, cogs, grossMargin, expenses, netResult, units, salesCount, byType: {MAYORISTA, MINORISTA}: {revenue, cogs, grossMargin, units, salesCount}, byProduct: [{productId, productName, units, revenue, cogs, grossMargin}] (por ingresos desc), expensesByCategory: [{name, amount}]}`.
+Cada gasto: `{id, categoryId, categoryName, incurredOn, amount, description, status, createdBy, createdByName, voidedBy, voidedByName, voidedAt, createdAt, updatedAt}`.
 
-Reglas de cálculo (iguales a las del backend simulado): cuentan las ventas del período que no están `ANULADA`; las devoluciones restan unidades, ingresos y costo de la venta original (unidades netas = `quantity − devueltas`); los gastos son solo los `ACTIVO` con fecha en el período; `netResult = revenue − cogs − expenses`; todo redondeado a 2 decimales. Los importes de ventas salen de `sale_items` (precio y costo unitarios históricos), no del precio de referencia.
+Respuesta del resumen: `{from, to, saleType, revenue, cogs, grossMargin, units, salesCount, expenses, netResult, byType: {MAYORISTA, MINORISTA}: {revenue, cogs, grossMargin, units, salesCount}, byProduct: [{productId, productName, units, revenue, cogs, grossMargin}], expensesByCategory: [{name, amount}]}`.
 
-Tablas sugeridas (migración nueva): `expense_categories(id, name único, is_active)` y `expenses(id, category_id, incurred_on date, amount numeric(12,2) > 0, description ≤ 200, status ACTIVO|ANULADO, created_by, voided_by, voided_at, created_at, updated_at)`, con RLS y sin permisos para `anon`/`authenticated`, igual que el resto.
+Reglas de cálculo: cuentan las ventas del período que no están `ANULADA`; las devoluciones se descuentan de la venta original; los costos son los históricos de cada línea; los gastos son solo los `ACTIVO` del período (con `saleType` se filtran las ventas pero se conservan todos los gastos); `netResult = revenue − cogs − expenses`. La interfaz envía `from` y `to` (mes actual por defecto); el filtro `saleType` ya existe en el servidor pero la pantalla todavía no lo ofrece.
 
-### Cuando el backend publique estos endpoints
+Los cuerpos se arman en `expenseToApi` (`adapters.js`), con pruebas en `adapters.test.js` y `contract.test.js`.
 
-Crear estos dos archivos en `src/services/http/modules/` (no hay que tocar nada más: el registro los detecta y los módulos dejan de mostrarse como "pronto"). **No crearlos antes**: con el archivo presente el módulo se habilita aunque el servidor todavía no responda.
+## Imágenes de productos (pendiente)
 
-`expenses.js`:
-
-```js
-import { authRequest } from '../../../lib/http.js'
-import { queryString } from '../adapters.js'
-
-export default {
-  expenses: {
-    categories: () => authRequest('/expense-categories'),
-    list: (filters = {}) => {
-      const { from, to, categoryId, status } = filters
-      return authRequest(`/expenses${queryString({ from, to, categoryId, status })}`)
-    },
-    create: ({ categoryId, incurredOn, amount, description }) =>
-      authRequest('/expenses', { method: 'POST', body: { categoryId: Number(categoryId), incurredOn, amount: Number(amount), description: description?.trim() || null } }),
-    update: (id, { categoryId, incurredOn, amount, description }) =>
-      authRequest(`/expenses/${id}`, { method: 'PATCH', body: { categoryId: Number(categoryId), incurredOn, amount: Number(amount), description: description?.trim() || null } }),
-    void: (id) => authRequest(`/expenses/${id}/void`, { method: 'POST' }),
-  },
-}
-```
-
-`reports.js`:
-
-```js
-import { authRequest } from '../../../lib/http.js'
-import { queryString } from '../adapters.js'
-
-export default {
-  reports: {
-    dashboard: ({ from, to } = {}) => authRequest(`/reports/dashboard${queryString({ from, to })}`),
-  },
-}
-```
-
-Si el backend usa otros nombres de ruta o de campos, se ajusta solo en estos archivos y en `adapters.js`; las pantallas no cambian.
+Cuando el backend publique la carga de imágenes con Supabase Storage, hay que: (1) agregar en `services/http/modules/catalog.js` la llamada de subida con el contrato definido por el backend; (2) mostrar de nuevo el campo de imagen en `ProductFormPage.jsx` en modo `http` (hoy se oculta con una nota); (3) usar `imageUrl` en la lista y el detalle de productos. El resto de la aplicación no cambia.

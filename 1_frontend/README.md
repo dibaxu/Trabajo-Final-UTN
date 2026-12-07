@@ -38,7 +38,7 @@ El nombre y el logo se definen en `src/config/brand.js` y `public/logo.png` / `p
 
 ## Módulos y rutas
 
-Con `VITE_API_MODE=http` cada ruta funciona solo si el backend ya publicó su módulo (columna **Backend real**); las demás se muestran como "pronto". En modo demo todas funcionan.
+Todas las rutas funcionan con el backend real (`VITE_API_MODE=http`) y en modo demo. Si se agrega un módulo que el backend todavía no tiene, el menú lo muestra como "pronto" hasta que exista.
 
 | Ruta | Historia | Acceso | Backend real |
 | --- | --- | --- | --- |
@@ -53,8 +53,8 @@ Con `VITE_API_MODE=http` cada ruta funciona solo si el backend ya publicó su m�
 | `/stock/movimientos` | HU14 | administrador | conectado |
 | `/ventas`, `/ventas/nueva`, `/ventas/:id` | HU07, HU12 | todos | conectado |
 | anular / devolver (en `/ventas/:id`) | HU10, HU11 | administrador | conectado |
-| `/gastos` | HU08 | administrador | pendiente |
-| `/dashboard` | HU09 | administrador* | pendiente |
+| `/gastos` | HU08 | administrador | conectado |
+| `/dashboard` | HU09 | administrador* | conectado |
 | `/usuarios` | HU15 | administrador | conectado |
 
 \* Los operadores pueden habilitarse con `OPERATOR_CAN_VIEW_DASHBOARD` en `src/features/auth/permissions.js`.
