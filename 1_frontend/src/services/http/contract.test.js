@@ -5,6 +5,8 @@ import catalog from './modules/catalog.js'
 import stock from './modules/stock.js'
 import costs from './modules/costs.js'
 import sales from './modules/sales.js'
+import expenses from './modules/expenses.js'
+import reports from './modules/reports.js'
 
 // Prueba de contrato: la forma de las peticiones (ruta, método, cuerpo) contra lo que declara
 // 2_backend/openapi/openapi.json, con un `fetch` simulado.
@@ -149,4 +151,42 @@ test('ventas: anulación y devolución', async () => {
   assert.deepEqual(calls.map((c) => `${c.method} ${c.url}`), ['POST /api/sales/5/cancel', 'POST /api/sales/5/returns'])
   assert.deepEqual(calls[0].body, { reason: 'error de carga' })
   assert.deepEqual(calls[1].body, { reason: 'falla', items: [{ saleItemId: 9, quantity: 1 }] })
+})
+
+test('gastos: categorías, listado con filtros y detalle', async () => {
+  responder = () => []
+  await expenses.expenses.categories()
+  await expenses.expenses.list({ from: '2026-12-01', to: '2026-12-31', categoryId: '3', status: '' })
+  await expenses.expenses.list({})
+  await expenses.expenses.get(7)
+  assert.deepEqual(calls.map((c) => `${c.method} ${c.url}`), [
+    'GET /api/expense-categories',
+    'GET /api/expenses?from=2026-12-01&to=2026-12-31&categoryId=3',
+    'GET /api/expenses',
+    'GET /api/expenses/7',
+  ])
+})
+
+test('gastos: alta, edición y anulación', async () => {
+  responder = () => ({ id: 7 })
+  const form = { categoryId: '2', incurredOn: '2026-12-01', amount: 1500, description: '', status: 'ACTIVO', createdByName: 'Ana' }
+  await expenses.expenses.create(form)
+  await expenses.expenses.update(7, { ...form, description: 'Luz' })
+  await expenses.expenses.void(7)
+  assert.deepEqual(calls.map((c) => `${c.method} ${c.url}`), ['POST /api/expenses', 'PATCH /api/expenses/7', 'POST /api/expenses/7/void'])
+  assert.deepEqual(calls[0].body, { categoryId: 2, incurredOn: '2026-12-01', amount: 1500, description: null })
+  assert.deepEqual(calls[1].body, { categoryId: 2, incurredOn: '2026-12-01', amount: 1500, description: 'Luz' })
+  assert.equal(calls[2].body, undefined)
+})
+
+test('resumen: consulta el dashboard con el período', async () => {
+  responder = () => ({ revenue: 0 })
+  await reports.reports.dashboard({ from: '2026-12-01', to: '2026-12-07' })
+  await reports.reports.dashboard({ from: '2026-12-01', to: '2026-12-07', saleType: 'MINORISTA' })
+  await reports.reports.dashboard()
+  assert.deepEqual(calls.map((c) => c.url), [
+    '/api/reports/dashboard?from=2026-12-01&to=2026-12-07',
+    '/api/reports/dashboard?from=2026-12-01&to=2026-12-07&saleType=MINORISTA',
+    '/api/reports/dashboard',
+  ])
 })
